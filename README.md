@@ -2,13 +2,13 @@
 
 **Zero-latency Rust FinOps sidecar, Token & Bloat X-Ray, and tamper-proof SHA-256 audit logger for Claude Code, Cursor, and OpenAI-compatible coding agents.**
 
-[![License](https://shields.io)](https://opensource.org/licenses/Apache-2.0)
+[![License: Apache 2.0](https://shields.io)](LICENSE)
 [![Built with Rust](https://shields.io)](https://rust-lang.org)
-
+[![GitHub Release](https://shields.io)](https://github.com)
 
 AI coding agents burn thousands of tokens behind the scenes while giving developers zero real-time spend guardrails, noisy terminal bloat, and no verifiable audit trail of what prompts or secrets left the machine.
 
-`shiv` compiles to a **single ~8 MB native Rust binary** that sits on `localhost` (`127.0.0.1:8788`), inspects and compresses noisy tool outputs, tracks live session spend against hard warning thresholds, and locks every turn into a secret-redacted, SHA-256 hash-chained local audit log.
+**shiv** compiles to a **single ~8 MB native Rust binary** that sits on `localhost` (`127.0.0.1:8788`), inspects and compresses noisy tool outputs, tracks live session spend against hard warning thresholds, and locks every turn into a secret-redacted, SHA-256 hash-chained local audit log.
 
 ---
 
