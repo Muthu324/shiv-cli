@@ -1,4 +1,4 @@
-                                               # Shiv-Cli 
+**Shiv-Cli**
 
 **Zero-latency Rust FinOps sidecar, Token & Bloat X-Ray, and tamper-proof SHA-256 audit logger for Claude Code, Cursor, and OpenAI-compatible coding agents.**
 
