@@ -38,9 +38,9 @@ AI coding agents burn thousands of tokens behind the scenes while giving develop
 
 ```bash
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Muthu324/shiv-cli| sh
-
-*(Or install from source via `cargo install --git https://github.com/Muthu324/shiv-cli`)*
 ```
+*(Or install from source via `cargo install --git https://github.com/Muthu324/shiv-cli`)*
+
 
 ### 1. Install from Source (Requires Rust 1.85+)
 
