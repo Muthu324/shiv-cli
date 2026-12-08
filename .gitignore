@@ -1,0 +1,8 @@
+/target
+/.shiv-cli
+*.log
+*.jsonl
+*.zip
+.env
+.env.*
+.DS_Store
