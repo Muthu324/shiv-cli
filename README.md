@@ -37,7 +37,7 @@ AI coding agents burn thousands of tokens behind the scenes while giving develop
 ### 1. Quick Install (macOS & Linux)
 
 ```bash
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Muthu324/shiv-cli| sh
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Muthu324/shiv-cli/releases/download/releases/v1.0.0/shiv-cli-installer.sh | sh
 ```
 *(Or install from source via `cargo install --git https://github.com/Muthu324/shiv-cli`)*
 
