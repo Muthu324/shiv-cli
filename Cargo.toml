@@ -4,6 +4,7 @@ version = "1.0.0"
 edition = "2024"
 license = "Apache-2.0"
 description = "Local Token & Bloat X-Ray, Context Compressor, Soft Spend Alert, and SHA-256 Session Logger for Claude Code & Cursor"
+repository = "https://github.com/Muthu324/shiv-cli"
 
 [[bin]]
 name = "shiv"
@@ -29,3 +30,8 @@ opt-level = 3
 lto = "thin"
 codegen-units = 4
 strip = true
+
+# The profile that 'dist' will build with
+[profile.dist]
+inherits = "release"
+lto = "thin"
