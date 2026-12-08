@@ -1,9 +1,10 @@
-# Shiv-Cli (`shiv`)
+# Shiv-Cli (`shiv-cli`)
 
 **Zero-latency Rust FinOps sidecar, Token & Bloat X-Ray, and tamper-proof SHA-256 audit logger for Claude Code, Cursor, and OpenAI-compatible coding agents.**
 
-[![License: Apache-2.0](https://shields.io)](LICENSE)
+[![License](https://shields.io)](https://opensource.org/licenses/Apache-2.0)
 [![Built with Rust](https://shields.io)](https://rust-lang.org)
+
 
 AI coding agents burn thousands of tokens behind the scenes while giving developers zero real-time spend guardrails, noisy terminal bloat, and no verifiable audit trail of what prompts or secrets left the machine.
 
