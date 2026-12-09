@@ -4,17 +4,28 @@
   <strong>AI Coding Agent Visibility, FinOps & Audit Infrastructure</strong>
 </p>
 
+<p align="center">
+  <a href="https://github.com/Muthu324/shiv-cli/releases">
+    <img src="https://img.shields.io/github/v/release/Muthu324/shiv-cli?style=for-the-badge&color=blue" alt="Latest Release">
+  </a>
+  <a href="LICENSE.md">
+    <img src="https://img.shields.io/github/license/Muthu324/shiv-cli?style=for-the-badge" alt="License">
+  </a>
+  <img src="https://img.shields.io/badge/Built%20with-Rust-orange?style=for-the-badge&logo=rust&logoColor=white" alt="Built with Rust">
+  <a href="https://github.com/Muthu324/shiv-cli/stargazers">
+    <img src="https://img.shields.io/github/stars/Muthu324/shiv-cli?style=for-the-badge" alt="GitHub Stars">
+  </a>
+</p>
+
 ### See what your AI coding agents consume. Control unnecessary overhead. Verify what happened.
+
+<p align="center">
+  <img src="assets/Demo.jpg" alt="Shiv CLI live demo" width="95%">
+</p>
 
 **Shiv** is an open-source Rust tool for AI coding-agent visibility, context optimization, spend monitoring and tamper-evident audit logging.
 
 Built for developers and engineering teams working with Claude Code, Cursor and OpenAI-compatible coding-agent workflows.
-
-\<p align="center">   \<img src="assets/Demo.jpg" alt="Shiv CLI live demo" width="95%"> \</p>
-
-\<p align="center">   \<a href="[https://github.com/Muthu324/shiv-cli/releases](https://github.com/Muthu324/shiv-cli/releases)">     \<img src="[https://img.shields.io/github/v/release/Muthu324/shiv-cli?style=for-the-badge&color=blue](https://img.shields.io/github/v/release/Muthu324/shiv-cli?style=for-the-badge\&color=blue)" alt="Latest Release">   \</a>   \<a href="LICENSE.md">     \<img src="[https://img.shields.io/github/license/Muthu324/shiv-cli?style=for-the-badge](https://img.shields.io/github/license/Muthu324/shiv-cli?style=for-the-badge)" alt="Apache 2.0 License">   \</a>   \<img src="[https://img.shields.io/badge/Built%20with-Rust-orange?style=for-the-badge&logo=rust&logoColor=white](https://img.shields.io/badge/Built%20with-Rust-orange?style=for-the-badge\&logo=rust\&logoColor=white)" alt="Built with Rust">   \<a href="[https://github.com/Muthu324/shiv-cli/stargazers](https://github.com/Muthu324/shiv-cli/stargazers)">     \<img src="[https://img.shields.io/github/stars/Muthu324/shiv-cli?style=for-the-badge](https://img.shields.io/github/stars/Muthu324/shiv-cli?style=for-the-badge)" alt="GitHub Stars">   \</a> \</p>
-
-\<p align="center">   \<a href="#quick-start">Get Started\</a> ·   \<a href="#features">Features\</a> ·   \<a href="#how-it-works">How It Works\</a> ·   \<a href="#design-partner-program">Become a Design Partner\</a> \</p>
 
 ---
 
