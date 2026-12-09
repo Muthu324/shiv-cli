@@ -46,6 +46,72 @@ Most developers experience these workflows through their terminal or IDE, withou
 
 **Shiv aims to make that activity more visible, measurable and auditable.**
 
+---
+## Quick Start
+
+### Requirements
+
+- Linux or macOS or Windows
+- Rust 1.85 or later for source installation
+- A supported AI coding-agent workflow
+
+###Quick Install (MacOS and Linux)
+
+```bash
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Muthu324/shiv-cli/releases/download/releases/v1.0.0/shiv-cli-installer.sh | sh
+```
+###Quick Install (Windows Powershell)
+
+```bash
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/Muthu324/shiv-cli/releases/download/releases/v1.0.0/shiv-cli-installer.ps1 | iex"
+```
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/Muthu324/shiv-cli.git
+
+cd shiv-cli
+```
+
+### 2. Install Shiv
+
+```bash
+cargo install --path . --force
+```
+
+### 3. Scan existing sessions
+
+```bash
+shiv scan
+```
+
+### 4. Start the local proxy
+
+```bash
+shiv proxy --target anthropic --budget 0.50 --warn-at 0.80
+```
+
+### 5. Connect Claude Code
+
+In another terminal:
+
+```bash
+ANTHROPIC_BASE_URL=http://127.0.0.1:8788 claude
+```
+
+### 6. Verify your audit logs
+
+```bash
+shiv log list
+
+shiv log verify ~/.shiv-cli/sessions/session-<id>.jsonl
+```
+
+See the repository documentation and command help for supported options and configuration.
+
+---
+
 ## Features
 
 ### 1. Token & Context X-Ray
@@ -137,68 +203,6 @@ The proxy acts as an intermediary for supported API workflows.
 
 Local transcript scanning is also available without starting the proxy.
 
-## Quick Start
-
-### Requirements
-
-- Linux or macOS or Windows
-- Rust 1.85 or later for source installation
-- A supported AI coding-agent workflow
-
-###Quick Install (MacOS and Linux)
-
-```bash
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Muthu324/shiv-cli/releases/download/releases/v1.0.0/shiv-cli-installer.sh | sh
-```
-###Quick Install (Windows Powershell)
-
-```bash
-powershell -ExecutionPolicy Bypass -c "irm https://github.com/Muthu324/shiv-cli/releases/download/releases/v1.0.0/shiv-cli-installer.ps1 | iex"
-```
-
-### 1. Clone the repository
-
-```bash
-git clone https://github.com/Muthu324/shiv-cli.git
-
-cd shiv-cli
-```
-
-### 2. Install Shiv
-
-```bash
-cargo install --path . --force
-```
-
-### 3. Scan existing sessions
-
-```bash
-shiv scan
-```
-
-### 4. Start the local proxy
-
-```bash
-shiv proxy --target anthropic --budget 0.50 --warn-at 0.80
-```
-
-### 5. Connect Claude Code
-
-In another terminal:
-
-```bash
-ANTHROPIC_BASE_URL=http://127.0.0.1:8788 claude
-```
-
-### 6. Verify your audit logs
-
-```bash
-shiv log list
-
-shiv log verify ~/.shiv-cli/sessions/session-<id>.jsonl
-```
-
-See the repository documentation and command help for supported options and configuration.
 
 ---
 
