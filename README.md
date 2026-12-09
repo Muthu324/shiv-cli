@@ -279,7 +279,7 @@ The pilot scope will be agreed before payment. Enterprise capabilities not yet i
 
 **Interested in becoming a founding design partner?**
 
-[Book a 15-minute architecture walkthrough](https://calendly.com/)
+[Book a 15-minute architecture walkthrough](https://calendly.com/muthurajp00)
 
 Or open a discussion through [GitHub Issues](https://github.com/Muthu324/shiv-cli/issues).
 
@@ -341,7 +341,7 @@ Apache License 2.0. See [LICENSE.md](LICENSE.md).
 
 ---
 
-\<p align="center">
+
 
 **SHIV**
 
@@ -349,4 +349,4 @@ Making AI coding-agent operations more visible, measurable and auditable.
 
 Built with Rust. Open source. Developed for the future of AI-assisted engineering.
 
-\</p>
+
