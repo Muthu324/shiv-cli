@@ -2,7 +2,7 @@
 
 **Zero-latency Rust FinOps sidecar, Token & Bloat X-Ray, and tamper-proof SHA-256 audit logger for Claude Code, Cursor, and OpenAI-compatible coding agents.**
 
-[![License: Apache-2.0](https://shields.io)](LICENSE.md)
+[![License: Apache-2.0](https://github.com/Muthu324/shiv-cli/LICENSE.md)
 [![Built with Rust](https://shields.io)](https://rust-lang.org)
 [![GitHub Release](https://shields.io)](https://github.com)
 [![GitHub Stars](https://shields.io)](https://github.com)
