@@ -22,5 +22,5 @@
 
 ## Reporting a Vulnerability
 If you discover a security vulnerability in `shiv-cli`, please do **not** open a public GitHub issue. 
-* Email **[your-email@domain.com]** with steps to reproduce.
+* Email **[muthurajp00@gmail.com]** with steps to reproduce.
 * You will receive an acknowledgment within **24 hours** and a patched release within **72 hours**.
