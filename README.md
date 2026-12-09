@@ -8,7 +8,7 @@
 [![GitHub Stars](https://shields.io)](https://github.com)
 
 
-![Shiv CLI Live Proxy & Spend Alert Demo](assets/demo.png)
+![Shiv CLI Live Proxy & Spend Alert Demo](assets/Demo.jpg)
 
 
 
