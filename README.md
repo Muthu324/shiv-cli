@@ -141,9 +141,20 @@ Local transcript scanning is also available without starting the proxy.
 
 ### Requirements
 
-- Linux or macOS
+- Linux or macOS or Windows
 - Rust 1.85 or later for source installation
 - A supported AI coding-agent workflow
+
+###Quick Install (MacOS and Linux)
+
+```bash
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Muthu324/shiv-cli/releases/download/releases/v1.0.0/shiv-cli-installer.sh | sh
+```
+###Quick Install (Windows Powershell)
+
+```bash
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/Muthu324/shiv-cli/releases/download/releases/v1.0.0/shiv-cli-installer.ps1 | iex"
+```
 
 ### 1. Clone the repository
 
