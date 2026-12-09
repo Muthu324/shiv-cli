@@ -20,7 +20,7 @@
 ### See what your AI coding agents consume. Control unnecessary overhead. Verify what happened.
 
 <p align="center">
-  <img src="assets/Demo.jpg" alt="Shiv CLI live demo" width="95%">
+  <img src="assests/Demo.jpg" alt="Shiv CLI live demo" width="95%">
 </p>
 
 **Shiv** is an open-source Rust tool for AI coding-agent visibility, context optimization, spend monitoring and tamper-evident audit logging.
