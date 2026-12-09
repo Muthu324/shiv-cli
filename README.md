@@ -7,6 +7,11 @@
 [![GitHub Release](https://shields.io)](https://github.com)
 [![GitHub Stars](https://shields.io)](https://github.com)
 
+
+![Shiv CLI Live Proxy & Spend Alert Demo](assets/demo.png)
+
+
+
 AI coding agents burn thousands of tokens behind the scenes while giving developers zero real-time spend guardrails, noisy terminal bloat, and no verifiable audit trail of what prompts or secrets left the machine.
 
 **shiv** compiles to a **single ~8 MB native Rust binary** that sits on `localhost` (`127.0.0.1:8788`), inspects and compresses noisy tool outputs, tracks live session spend against hard warning thresholds, and locks every turn into a secret-redacted, SHA-256 hash-chained local audit log.
