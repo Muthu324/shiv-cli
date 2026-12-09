@@ -1,124 +1,326 @@
-### Shiv-Cli ###
-
-**Zero-latency Rust FinOps sidecar, Token & Bloat X-Ray, and tamper-proof SHA-256 audit logger for Claude Code, Cursor, and OpenAI-compatible coding agents.**
-
-[![License](https://img.shields.io/github/license/Muthu324/shiv-cli?style=for-the-badge&color=blue)](LICENSE.md)
-[![Built with Rust](https://shields.io)](https://rust-lang.org)
-[![GitHub Release](https://shields.io)](https://github.com)
-[![GitHub Stars](https://shields.io)](https://github.com)
-
+<h1 align="center">SHIV CLI</h1>
 
 <p align="center">
-  <img src="assests/Demo.jpg"
-       alt="Shiv CLI Demo"
-       width="90%">
+  <strong>AI Coding Agent Visibility, FinOps & Audit Infrastructure</strong>
 </p>
 
+### See what your AI coding agents consume. Control unnecessary overhead. Verify what happened.
 
+**Shiv** is an open-source Rust tool for AI coding-agent visibility, context optimization, spend monitoring and tamper-evident audit logging.
 
-AI coding agents burn thousands of tokens behind the scenes while giving developers zero real-time spend guardrails, noisy terminal bloat, and no verifiable audit trail of what prompts or secrets left the machine.
+Built for developers and engineering teams working with Claude Code, Cursor and OpenAI-compatible coding-agent workflows.
 
-**shiv** compiles to a **single ~8 MB native Rust binary** that sits on `localhost` (`127.0.0.1:8788`), inspects and compresses noisy tool outputs, tracks live session spend against hard warning thresholds, and locks every turn into a secret-redacted, SHA-256 hash-chained local audit log.
+\<p align="center">   \<img src="assets/Demo.jpg" alt="Shiv CLI live demo" width="95%"> \</p>
 
----
+\<p align="center">   \<a href="[https://github.com/Muthu324/shiv-cli/releases](https://github.com/Muthu324/shiv-cli/releases)">     \<img src="[https://img.shields.io/github/v/release/Muthu324/shiv-cli?style=for-the-badge&color=blue](https://img.shields.io/github/v/release/Muthu324/shiv-cli?style=for-the-badge\&color=blue)" alt="Latest Release">   \</a>   \<a href="LICENSE.md">     \<img src="[https://img.shields.io/github/license/Muthu324/shiv-cli?style=for-the-badge](https://img.shields.io/github/license/Muthu324/shiv-cli?style=for-the-badge)" alt="Apache 2.0 License">   \</a>   \<img src="[https://img.shields.io/badge/Built%20with-Rust-orange?style=for-the-badge&logo=rust&logoColor=white](https://img.shields.io/badge/Built%20with-Rust-orange?style=for-the-badge\&logo=rust\&logoColor=white)" alt="Built with Rust">   \<a href="[https://github.com/Muthu324/shiv-cli/stargazers](https://github.com/Muthu324/shiv-cli/stargazers)">     \<img src="[https://img.shields.io/github/stars/Muthu324/shiv-cli?style=for-the-badge](https://img.shields.io/github/stars/Muthu324/shiv-cli?style=for-the-badge)" alt="GitHub Stars">   \</a> \</p>
 
-## Key Features
-
-1. **Local Token & Bloat X-Ray (`shiv scan` & `shiv proxy`):** Audits existing local Claude Code & Cursor session transcripts and live localhost API traffic to expose token burn, latency, and redundant terminal/whitespace bloat.
-2. **Safe "Do-No-Harm" Context Compression (`shiv proxy` & `shiv compress`):** Strips ANSI escape sequences, carriage-return progress overwrites, trailing whitespace, blank-line floods, and duplicate earlier tool outputs while preserving 100% of code indentation (Python/YAML/Makefiles) and JSON tool-call schemas.
-3. **Live Session Spend Alerts (`--budget` & `--warn-at`):** Displays a real-time terminal telemetry bar (`Tokens: 797 (in 525 / out 272) · Bloat: 184 · Saved: 142 · Budget: $0.0024/$0.50`) with amber and crimson alerts before runaway loops drain your API balance.
-4. **Tamper-Proof SHA-256 Audit Chain (`shiv log`):** Appends every turn to a local `0o600` JSONL ledger (`~/.shiv-cli/sessions/session-<id>.jsonl`) with automatic API-key/secret redaction (`sk-ant-*`, `ghp_*`, Bearer tokens) and cryptographic chain verification (`shiv log verify`).
-5. **Zero URL-Path Headaches:** Automatically normalizes `/v1/messages` and `/v1/chat/completions` routing across Anthropic, OpenRouter, and OpenAI-compatible IDEs.
+\<p align="center">   \<a href="#quick-start">Get Started\</a> ·   \<a href="#features">Features\</a> ·   \<a href="#how-it-works">How It Works\</a> ·   \<a href="#design-partner-program">Become a Design Partner\</a> \</p>
 
 ---
 
-## Verified Benchmarks & Performance
+## The problem
 
-* **Sub-20ms Cold Start & Persistent Pooling:** Written in async Rust (`tokio` + `axum` + `reqwest`/`rustls`). Persistent HTTP connection pooling eliminates repeated TLS handshake overhead, delivering **faster wall-clock completion** than unpooled CLI routing in multi-turn sessions.
-* **Zero Code Corruption:** Verified against nested Python indentation, YAML manifests, JSON tool-call payloads, and streaming SSE responses (`Esc`/`Ctrl+C` safe).
-* **Context Architecture Insight (`shiv-cli` vs. Native `SHIV` Runtime):**
-  * When wrapping **Claude Code**, ~85% of input tokens come from Claude Code's built-in system instructions and JSON tool schemas (`3,727` input tokens on a cold prompt). `shiv proxy` preserves those schemas intact so tool calls never break, focusing on noisy build logs, duplicate reads, spend caps, and SHA-256 audit provenance.
-  * When paired with our lightweight native Rust agent runtime (**SHIV**), eliminating static system/schema bloat cuts cold-prompt input overhead from **3,727 tokens down to 525 tokens (-85.9%)** at **47.8 tok/s**.
+AI coding agents are becoming part of everyday software engineering.
 
----
+But as teams adopt them, important operational questions emerge:
 
-## Quick Start (30 Seconds)
+- How much token consumption is happening behind the scenes?
+- Which sessions generate unnecessary terminal output?
+- How much context is repeated across tool interactions?
+- Can developers see session-level spending?
+- Can engineering teams inspect what happened during an AI-assisted coding session?
+- Can audit records be independently verified?
 
-### 1. Quick Install (macOS & Linux)
+Most developers experience these workflows through their terminal or IDE, without a unified view of their underlying activity.
 
-```bash
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Muthu324/shiv-cli/releases/download/releases/v1.0.0/shiv-cli-installer.sh | sh
-```
-*(Or install from source via `cargo install --git https://github.com/Muthu324/shiv-cli`)*
+**Shiv aims to make that activity more visible, measurable and auditable.**
 
+## Features
 
-### 1. Install from Source (Requires Rust 1.85+)
+### 1. Token & Context X-Ray
 
-```bash
-git clone https://github.com/Muthu324/shiv-cli.git
-cd shiv-cli
-cargo install --path . --force
-```
-
-### 2. X-Ray Your Existing Local Sessions
-
-Scan your existing Claude Code and Cursor history immediately—no proxy setup required:
+Inspect existing supported local coding-agent session transcripts and identify token consumption, repeated output and potential context inefficiencies.
 
 ```bash
 shiv scan
 ```
 
-### 3. Route Claude Code Through `shiv proxy`
+### 2. Context compression
 
-**Terminal 1 — Start the local proxy with a $0.50 session budget:**
-```bash
-shiv proxy --target anthropic --budget 0.50 --warn-at 0.80
-```
-*(Use `--target openrouter` if routing via OpenRouter).*
+Reduce unnecessary terminal-output noise before it reaches downstream AI workflows.
 
-**Terminal 2 — Launch Claude Code pointed at localhost:**
-```bash
-ANTHROPIC_BASE_URL=http://127.0.0.1:8788 claude
-```
+Shiv targets:
 
-### 4. Compress Noisy Build/Test Logs via Stdin
+- ANSI escape sequences.
+- Carriage-return progress output.
+- Excessive blank lines.
+- Trailing whitespace.
+- Duplicate earlier tool outputs.
+
+The compression logic is designed to preserve code indentation and structured JSON tool-call content.
 
 ```bash
 cargo test --color=always 2>&1 | shiv compress --stats
 ```
 
-### 5. Inspect & Cryptographically Verify Audit Logs
+### 3. Session spend monitoring
+
+Run the local proxy with a session budget and warning threshold.
+
+```bash
+shiv proxy --target anthropic --budget 0.50 --warn-at 0.80
+```
+
+Monitor the session's reported token usage and estimated spend.
+
+### 4. Tamper-evident audit logging
+
+Shiv maintains local JSONL session records with SHA-256 hash chaining and secret-redaction mechanisms.
+
+Inspect logs:
 
 ```bash
 shiv log list
+```
+
+Verify a session:
+
+```bash
 shiv log verify ~/.shiv-cli/sessions/session-<id>.jsonl
 ```
 
----
+Hash-chain verification provides evidence of changes to recorded entries. It should not be interpreted as protection against every local attacker or guarantee of immutable storage.
 
-## Open-Source (`shiv-cli`) vs. SHIV Enterprise
+### 5. Local-first architecture
 
-| Capability | `shiv-cli` (Apache-2.0 Open Source) | SHIV Enterprise Control Plane |
-| :--- | :---: | :---: |
-| Local Token & Bloat X-Ray (`shiv scan`) | Yes | Yes |
-| Safe ANSI / Whitespace / Duplicate Output Compression | Yes | Yes + AST & Tool-Schema Pruning |
-| Single-Session Soft Spend Alerts | Yes | **Hard Org-Wide Dollar Kill-Switches** |
-| Local `0o600` SHA-256 Redacted Session Logs | Yes | **Centralized Ed25519 Audit Ledger (SOC2/ISO)** |
-| Multi-Developer Dashboard, SSO/RBAC & Repo Attribution | — | Yes |
+Shiv runs as a native Rust application and uses a localhost proxy architecture.
 
-> **Building with a team of 15+ engineers?**  
-> We are onboarding **5 Engineering Teams as Design Partners** for **SHIV Enterprise** (centralized FinOps caps, multi-user spend analytics, and tamper-proof AI code provenance logs)—free for 30 days with direct founder engineering support.  
-> **[Book a 15-min Architecture Walkthrough](https://calendly.com/muthurajp00)** or open an issue to connect.
+Its design prioritizes local execution and developer control.
+
+Review the source code to understand exactly what data is processed and stored.
 
 ---
 
-## Roadmap (`v1.1`)
+## How it works
 
-* `--minify-tools` flag to safely compact verbose JSON tool descriptions on multi-turn sessions
-* Stale tool-output elision for long-running refactoring threads
-* `shiv connect` auto-configuration helper for VS Code and JetBrains IDEs
-* Prebuilt cross-platform release binaries (`macOS`, `Linux`, `Windows`)
+```text
+AI Coding Agent
+      |
+      v
+Shiv Local Proxy
+127.0.0.1:8788
+      |
+      +---- Token / Usage Inspection
+      |
+      +---- Output Compression
+      |
+      +---- Spend Monitoring
+      |
+      +---- Audit Logging
+      |
+      v
+AI Provider API
+```
+
+The proxy acts as an intermediary for supported API workflows.
+
+Local transcript scanning is also available without starting the proxy.
+
+## Quick Start
+
+### Requirements
+
+- Linux or macOS
+- Rust 1.85 or later for source installation
+- A supported AI coding-agent workflow
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/Muthu324/shiv-cli.git
+
+cd shiv-cli
+```
+
+### 2. Install Shiv
+
+```bash
+cargo install --path . --force
+```
+
+### 3. Scan existing sessions
+
+```bash
+shiv scan
+```
+
+### 4. Start the local proxy
+
+```bash
+shiv proxy --target anthropic --budget 0.50 --warn-at 0.80
+```
+
+### 5. Connect Claude Code
+
+In another terminal:
+
+```bash
+ANTHROPIC_BASE_URL=http://127.0.0.1:8788 claude
+```
+
+### 6. Verify your audit logs
+
+```bash
+shiv log list
+
+shiv log verify ~/.shiv-cli/sessions/session-<id>.jsonl
+```
+
+See the repository documentation and command help for supported options and configuration.
+
+---
+
+## Open Source vs. Enterprise
+
+Shiv CLI is the open-source foundation.
+
+The enterprise control plane is a product direction being explored with engineering design partners. It is not a claim that all centralized capabilities are already available.
+
+| Capability                | Shiv CLI          | Enterprise direction         |
+| ------------------------- | ----------------- | ---------------------------- |
+| Local session scanning    | Available         | Included                     |
+| Context compression       | Available         | Extended capabilities        |
+| Session spend alerts      | Available         | Organization-wide budgets    |
+| Local audit records       | Available         | Centralized audit management |
+| Developer-level analytics | Local inspection  | Centralized team reporting   |
+| Organization policies     | Not available yet | Planned                      |
+| SSO and RBAC              | Not available yet | Planned                      |
+| Centralized governance    | Not available yet | Planned                      |
+
+## Building the next generation of AI coding-agent infrastructure
+
+We are exploring a centralized control plane for engineering organizations adopting AI coding agents.
+
+The longer-term direction includes:
+
+- Organization-wide AI coding-agent usage visibility.
+- Developer and project-level cost analytics.
+- Centralized budget and policy management.
+- Verifiable audit infrastructure.
+- Enterprise identity and access management.
+- Private deployment options.
+
+Our goal is to understand what engineering teams actually need before building these capabilities.
+
+---
+
+## Design Partner Program
+
+### Help shape Shiv Enterprise.
+
+We are looking for a small number of engineering teams actively using AI coding agents.
+
+**Ideal design partners:**
+
+- Software engineering companies.
+- AI-native startups.
+- Engineering organizations using Claude Code, Cursor or compatible agents.
+- Teams interested in cost visibility, runtime monitoring and auditability.
+
+### Founding Design Partner Pilot
+
+**$1,000 USD · 14-day engagement**
+
+The proposed pilot includes:
+
+1. Engineering workflow assessment.
+2. Shiv CLI deployment in an agreed test environment.
+3. Evaluation of available usage and cost visibility.
+4. Audit-log integrity demonstration.
+5. Enterprise governance gap analysis.
+6. Final technical findings and prioritized roadmap.
+7. Direct founder engineering collaboration.
+
+**What we want from partners:**
+
+- A technical point of contact.
+- An agreed test environment.
+- Feedback from participating developers.
+- Two product review sessions.
+- Honest feedback about the product's usefulness and limitations.
+
+The pilot scope will be agreed before payment. Enterprise capabilities not yet implemented will be evaluated as requirements, not represented as existing functionality.
+
+**Interested in becoming a founding design partner?**
+
+[Book a 15-minute architecture walkthrough](https://calendly.com/)
+
+Or open a discussion through [GitHub Issues](https://github.com/Muthu324/shiv-cli/issues).
+
+---
+
+## Roadmap
+
+Our priorities are driven by real developer feedback.
+
+- [x] Native Rust CLI foundation
+- [x] Local session scanning
+- [x] Local proxy architecture
+- [x] Context/output compression
+- [x] Session spend monitoring
+- [x] SHA-256 chained audit records
+- [ ] Expanded agent integrations
+- [ ] Improved installation and cross-platform releases
+- [ ] Organization-level usage reporting
+- [ ] Centralized policy management
+- [ ] Enterprise identity and access management
+- [ ] Private enterprise deployment
+
+Check [GitHub Issues](https://github.com/Muthu324/shiv-cli/issues) for current development priorities.
+
+## Open Source
+
+Shiv CLI is licensed under the **Apache License 2.0**.
+
+You can use it, inspect it, modify it and contribute to its development under the license terms.
+
+### Contribute
+
+We welcome:
+
+- Bug reports.
+- Performance improvements.
+- Agent integrations.
+- Security reviews.
+- Documentation improvements.
+- Feature proposals.
+
+Start here:
+
+- [Open an issue](https://github.com/Muthu324/shiv-cli/issues)
+- [Explore the source](https://github.com/Muthu324/shiv-cli/tree/main/src)
+- [View releases](https://github.com/Muthu324/shiv-cli/releases)
+
+If you find Shiv useful, consider giving the project a star. It helps other developers discover the project.
+
+## Security
+
+Please report security vulnerabilities responsibly.
+
+See [SECURITY.md](SECURITY.md).
 
 ## License
 
-Licensed under the [Apache License, Version 2.0](LICENSE).
+Apache License 2.0. See [LICENSE.md](LICENSE.md).
+
+---
+
+\<p align="center">
+
+**SHIV**
+
+Making AI coding-agent operations more visible, measurable and auditable.
+
+Built with Rust. Open source. Developed for the future of AI-assisted engineering.
+
+\</p>
