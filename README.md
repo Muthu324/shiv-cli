@@ -2,13 +2,17 @@
 
 **Zero-latency Rust FinOps sidecar, Token & Bloat X-Ray, and tamper-proof SHA-256 audit logger for Claude Code, Cursor, and OpenAI-compatible coding agents.**
 
-[![License: Apache-2.0](https://github.com/Muthu324/shiv-cli/LICENSE.md)
+[![License](https://img.shields.io/github/license/Muthu324/shiv-cli?style=for-the-badge&color=blue)](LICENSE.md)
 [![Built with Rust](https://shields.io)](https://rust-lang.org)
 [![GitHub Release](https://shields.io)](https://github.com)
 [![GitHub Stars](https://shields.io)](https://github.com)
 
 
-![Shiv CLI Live Proxy & Spend Alert Demo](https://github.com/Muthu324/shiv-cli/assets/Demo.jpg)
+<p align="center">
+  <img src="assests/Demo.jpg"
+       alt="Shiv CLI Demo"
+       width="90%">
+</p>
 
 
 
