@@ -256,7 +256,7 @@ mod tests {
             TurnUsage {
                 input_tokens: 1_000_000,
                 cache_read_tokens: 500_000,
-                output_tokens: 0,
+                ..TurnUsage::default()
             },
             0,
             0,
