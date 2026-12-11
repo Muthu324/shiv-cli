@@ -1,7 +1,7 @@
 <h1 align="center">SHIV CLI</h1>
 
 <p align="center">
-  <strong>AI Coding Agent Visibility, FinOps & Audit Infrastructure</strong>
+  <strong>AI Coding-Agent Visibility, Context Optimization & Audit Logs</strong>
 </p>
 
 <p align="center">
@@ -17,192 +17,170 @@
   </a>
 </p>
 
-### See what your AI coding agents consume. Control unnecessary overhead. Verify what happened.
+**Shiv** is a local-first CLI for understanding and improving coding-agent sessions: what they cost, where context is wasted, and what was recorded.
 
-<p align="center">
-  <img src="assests/Demo.jpg" alt="Shiv CLI live demo" width="95%">
-</p>
-
-**Shiv** is an open-source Rust tool for AI coding-agent visibility, context optimization, spend monitoring and tamper-evident audit logging.
-
-Built for developers and engineering teams working with Claude Code, Cursor and OpenAI-compatible coding-agent workflows.
+It runs entirely on your machine, stores metadata in a local append-only log, and forwards requests to your configured upstream provider only through your own loopback proxy.
 
 ---
 
-## The problem
-
-AI coding agents are becoming part of everyday software engineering.
-
-But as teams adopt them, important operational questions emerge:
-
-- How much token consumption is happening behind the scenes?
-- Which sessions generate unnecessary terminal output?
-- How much context is repeated across tool interactions?
-- Can developers see session-level spending?
-- Can engineering teams inspect what happened during an AI-assisted coding session?
-- Can audit records be independently verified?
-
-Most developers experience these workflows through their terminal or IDE, without a unified view of their underlying activity.
-
-**Shiv aims to make that activity more visible, measurable and auditable.**
-
----
 ## Quick Start
 
 ### Requirements
 
-- Linux or macOS or Windows
-- Rust 1.85 or later for source installation
-- A supported AI coding-agent workflow
+- Linux, macOS or Windows
+- Rust 1.85 or later (for source installation)
 
-###Quick Install (MacOS and Linux)
+### Install
 
-```bash
-curl --proto '=https' --tlsv1.2 -LsSf https://github.com/Muthu324/shiv-cli/releases/download/releases/v1.0.0/shiv-cli-installer.sh | sh
-```
-###Quick Install (Windows Powershell)
-
-```bash
-powershell -ExecutionPolicy Bypass -c "irm https://github.com/Muthu324/shiv-cli/releases/download/releases/v1.0.0/shiv-cli-installer.ps1 | iex"
-```
-
-### 1. Clone the repository
+From source:
 
 ```bash
 git clone https://github.com/Muthu324/shiv-cli.git
-
 cd shiv-cli
-```
-
-### 2. Install Shiv
-
-```bash
 cargo install --path . --force
 ```
 
-### 3. Scan existing sessions
+### 1. Scan existing sessions
 
 ```bash
 shiv scan
 ```
 
-### 4. Start the local proxy
+Lists discovered Claude Code / Cursor-style session transcripts, their token counts and context inefficiencies.
+
+### 2. Start the local proxy
 
 ```bash
 shiv proxy --target anthropic --budget 0.50 --warn-at 0.80
 ```
 
-### 5. Connect Claude Code
-
-In another terminal:
+### 3. Connect your coding agent
 
 ```bash
 ANTHROPIC_BASE_URL=http://127.0.0.1:8788 claude
 ```
 
-### 6. Verify your audit logs
+### 4. Verify your audit log
 
 ```bash
 shiv log list
-
 shiv log verify ~/.shiv-cli/sessions/session-<id>.jsonl
 ```
-
-See the repository documentation and command help for supported options and configuration.
 
 ---
 
 ## Features
 
-### 1. Token & Context X-Ray
+### 1. Token & context X-Ray
 
-Inspect existing supported local coding-agent session transcripts and identify token consumption, repeated output and potential context inefficiencies.
-
-```bash
-shiv scan
-```
-
-### 2. Context compression
-
-Reduce unnecessary terminal-output noise before it reaches downstream AI workflows.
-
-Shiv targets:
-
-- ANSI escape sequences.
-- Carriage-return progress output.
-- Excessive blank lines.
-- Trailing whitespace.
-- Duplicate earlier tool outputs.
-
-The compression logic is designed to preserve code indentation and structured JSON tool-call content.
+Scan local coding-agent transcripts (Claude Code, Cursor) and surface token consumption, repeated output and potential context waste.
 
 ```bash
-cargo test --color=always 2>&1 | shiv compress --stats
+shiv scan                 # all discovered sources
+shiv scan --limit 10      # most recent 10
+shiv scan --json          # CSV-ish machine-readable output
 ```
 
-### 3. Session spend monitoring
-
-Run the local proxy with a session budget and warning threshold.
+### 2. Session spending monitor
 
 ```bash
 shiv proxy --target anthropic --budget 0.50 --warn-at 0.80
 ```
 
-Monitor the session's reported token usage and estimated spend.
+Token usage and estimated spend are printed per turn, with a warning when the session budget is approached.
 
-### 4. Tamper-evident audit logging
+- Provider-reported usage is preferred; locally recomputed usage is labeled `estimated`.
+- Token counts are `cl100k_base` approximations, not provider-exact — see [SECURITY.md](SECURITY.md).
+- Estimates use a versioned built-in pricing table; override it with `--pricing-file` (local JSON, see `src/tokens.rs`).
 
-Shiv maintains local JSONL session records with SHA-256 hash chaining and secret-redaction mechanisms.
+### 3. Compression (opt-in)
 
-Inspect logs:
+Reduce terminal-output noise **before** context reaches the model:
+
+- ANSI escape sequences and carriage-return progress output
+- Blank-line runs and trailing whitespace
+- Earlier duplicate large tool outputs
+
+```bash
+shiv proxy --target anthropic --compress
+```
+
+Compression is **off by default** and changes the prompt the model sees. Estimate the impact first with `shiv bench` (below).
+
+### 4. Offline benchmark
+
+Estimate what compression would do to a session **without** sending anything anywhere:
+
+```bash
+shiv bench ~/.shiv-cli/sessions/session-<id>.jsonl
+shiv bench <session-or-log> --model gpt-4o --pricing-file pricing.json
+```
+
+Reads a saved session (sanitized by design), runs the compression pipeline on a copy, shows before/after token estimates and estimated cost difference, and reports transformations and warnings (e.g. JSON structural verification, unverified large inputs). Results are deterministic estimates — never invented numbers. See the example output in the repository documentation.
+
+### 5. Tamper-evident audit logs
+
+Each proxied turn writes one JSONL entry with SHA-256 hash chaining.
 
 ```bash
 shiv log list
-```
-
-Verify a session:
-
-```bash
 shiv log verify ~/.shiv-cli/sessions/session-<id>.jsonl
+shiv log show ~/.shiv-cli/sessions/session-<id>.jsonl --last
 ```
 
-Hash-chain verification provides evidence of changes to recorded entries. It should not be interpreted as protection against every local attacker or guarantee of immutable storage.
+**Default mode stores metadata only** (timestamp, model, endpoint, usage, content hashes and lengths). Passing `--log-content` (proxy) additionally stores prompt/response content locally (redacted by default). `--no-redact` disables redaction — use only when you know what you're doing.
 
-### 5. Local-first architecture
+`shiv log show` prints metadata and hashes by default; use `--show-content` to view stored content (only visible when the log was saved with `--log-content`).
 
-Shiv runs as a native Rust application and uses a localhost proxy architecture.
+Hash-chain verification proves entries were not changed, reordered or truncated — it is not protection against an attacker with write access to the log files. See [SECURITY.md](SECURITY.md) for the full threat model.
 
-Its design prioritizes local execution and developer control.
+### 6. Local-first architecture
 
-Review the source code to understand exactly what data is processed and stored.
-
----
-
-## How it works
+Native Rust, loopback-only proxy, zero telemetry and no phone-home. Local transcript scanning works without starting the proxy.
 
 ```text
 AI Coding Agent
       |
       v
-Shiv Local Proxy
-127.0.0.1:8788
+Shiv Local Proxy (127.0.0.1)
       |
       +---- Token / Usage Inspection
       |
-      +---- Output Compression
+      +---- Output Compression (opt-in)
       |
       +---- Spend Monitoring
       |
-      +---- Audit Logging
+      +---- Audit Logging (metadata-only by default)
       |
       v
-AI Provider API
+AI Provider API (your upstream)
 ```
 
-The proxy acts as an intermediary for supported API workflows.
+---
 
-Local transcript scanning is also available without starting the proxy.
+## How the proxy works
 
+1. The proxy receives a request from your coding agent (e.g. via `ANTHROPIC_BASE_URL`).
+2. The body is parsed and optionally compacted (when `--compress` is passed).
+3. The request is forwarded to your upstream provider (default: `https://api.anthropic.com`; also `https://api.openai.com` and `https://openrouter.ai/api` — or any local endpoint via `--upstream`).
+4. Usage is extracted from the response (preferring provider-reported numbers), tokens/cost are estimated, and a local hash-chained metadata log is appended.
+5. The response is forwarded back to your agent. The proxy never forwards requests on upstream-failure.
+
+Upstream failures return `502`. Inspection/logging failures never turn into silent pass-through — they are reported and traffic continues.
+
+---
+
+## Supported platforms and integrations
+
+| Component        | Supported                                | Notes                                        |
+| ---------------- | ---------------------------------------- | -------------------------------------------- |
+| Linux            | ✓ Proxy, scan, log, bench                | Tested on CI                                 |
+| macOS            | ✓ Proxy, scan, log, bench                | Tested on CI                                 |
+| Windows          | ✓ Proxy, scan, log, bench                | Proxy + log are cross-platform; Windows transcript discovery is implemented and tested for path resolution, but no Windows proxy end-to-end run is verified |
+| Claude Code      | ✓ Proxy + transcripts                    | `%USERPROFILE%\.claude\projects\<project>\<session-id>.jsonl` |
+| Cursor           | ✓ Proxy + transcripts                    | `~/.cursor/projects/<encoded>/...jsonl` (CLI) and app-data state (IDE) |
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup and architecture documentation.
 
 ---
 
@@ -292,9 +270,11 @@ Our priorities are driven by real developer feedback.
 - [x] Native Rust CLI foundation
 - [x] Local session scanning
 - [x] Local proxy architecture
-- [x] Context/output compression
+- [x] Context/output compression (opt-in)
 - [x] Session spend monitoring
 - [x] SHA-256 chained audit records
+- [x] Offline `shiv bench` benchmark
+- [x] Privacy-first default logging
 - [ ] Expanded agent integrations
 - [ ] Improved installation and cross-platform releases
 - [ ] Organization-level usage reporting
@@ -326,6 +306,7 @@ Start here:
 - [Open an issue](https://github.com/Muthu324/shiv-cli/issues)
 - [Explore the source](https://github.com/Muthu324/shiv-cli/tree/main/src)
 - [View releases](https://github.com/Muthu324/shiv-cli/releases)
+- [CONTRIBUTING.md](CONTRIBUTING.md)
 
 If you find Shiv useful, consider giving the project a star. It helps other developers discover the project.
 
@@ -341,12 +322,8 @@ Apache License 2.0. See [LICENSE.md](LICENSE.md).
 
 ---
 
-
-
 **SHIV**
 
 Making AI coding-agent operations more visible, measurable and auditable.
 
 Built with Rust. Open source. Developed for the future of AI-assisted engineering.
-
-

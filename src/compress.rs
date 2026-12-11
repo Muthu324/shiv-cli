@@ -31,6 +31,7 @@ pub struct CompressionStats {
     pub whitespace_chars_removed: usize,
     pub ansi_chars_removed: usize,
     pub noise_lines_collapsed: usize,
+    pub blank_lines_removed: usize,
     pub duplicate_blocks_collapsed: usize,
 }
 
@@ -47,6 +48,7 @@ impl CompressionStats {
         self.whitespace_chars_removed += other.whitespace_chars_removed;
         self.ansi_chars_removed += other.ansi_chars_removed;
         self.noise_lines_collapsed += other.noise_lines_collapsed;
+        self.blank_lines_removed += other.blank_lines_removed;
         self.duplicate_blocks_collapsed += other.duplicate_blocks_collapsed;
     }
 }
@@ -67,6 +69,7 @@ pub fn compress_text(input: &str) -> (String, CompressionStats) {
     let mut cleaned_lines: Vec<String> = Vec::new();
     let mut whitespace_chars_removed = 0usize;
     let mut blank_run = 0usize;
+    let mut blank_lines_removed = 0usize;
 
     for raw_line in normalized.split('\n') {
         let resolved = if raw_line.contains('\r') {
@@ -86,7 +89,7 @@ pub fn compress_text(input: &str) -> (String, CompressionStats) {
             if blank_run <= 1 {
                 cleaned_lines.push(String::new());
             } else {
-                whitespace_chars_removed += 1;
+                blank_lines_removed += 1;
             }
         } else {
             blank_run = 0;
@@ -154,6 +157,7 @@ pub fn compress_text(input: &str) -> (String, CompressionStats) {
         whitespace_chars_removed,
         ansi_chars_removed,
         noise_lines_collapsed,
+        blank_lines_removed,
         duplicate_blocks_collapsed: 0,
     };
 
@@ -183,9 +187,7 @@ pub fn compress_api_payload(payload: &mut Value) -> CompressionStats {
     // Walk in reverse so we KEEP the newest copy of any repeated large tool output
     // and collapse identical older duplicates (>= 400 chars).
     let mut seen_large_tool_hashes: HashSet<String> = HashSet::new();
-    let tool_outputs_seen = 0usize;
 
-    let _ = tool_outputs_seen;
     for msg in messages.iter_mut().rev() {
         let role = msg
             .get("role")
