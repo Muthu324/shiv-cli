@@ -122,7 +122,9 @@ impl SpendTracker {
             "Turn {} · Tokens: {} (in {} / out {}) · Bloat: {} · Saved: {} · Budget: ~${:.4}/${:.2} ({:.1}%)",
             self.turns,
             self.total_tokens(),
-            self.total_input_tokens + self.total_cache_read_tokens + self.total_cache_creation_tokens,
+            self.total_input_tokens
+                + self.total_cache_read_tokens
+                + self.total_cache_creation_tokens,
             self.total_output_tokens,
             self.total_bloat_tokens,
             self.total_saved_tokens,

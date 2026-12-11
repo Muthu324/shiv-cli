@@ -435,12 +435,16 @@ pub fn verify_log_file(path: &Path) -> Result<VerifySummary> {
         }
         if let Some(p) = &entry.prompt {
             if sha256_hex(p.as_bytes()) != entry.prompt_sha256 {
-                bail!("TAMPER DETECTED at entry #{line_idx}: prompt text altered (prompt_sha256 mismatch)");
+                bail!(
+                    "TAMPER DETECTED at entry #{line_idx}: prompt text altered (prompt_sha256 mismatch)"
+                );
             }
         }
         if let Some(r) = &entry.response {
             if sha256_hex(r.as_bytes()) != entry.response_sha256 {
-                bail!("TAMPER DETECTED at entry #{line_idx}: response text altered (response_sha256 mismatch)");
+                bail!(
+                    "TAMPER DETECTED at entry #{line_idx}: response text altered (response_sha256 mismatch)"
+                );
             }
         }
         let recomputed = entry.compute_hash();

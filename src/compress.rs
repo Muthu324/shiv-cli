@@ -17,8 +17,10 @@ fn ansi_regex() -> &'static Regex {
 fn noisy_progress_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"(?i)^\s*(?:compiling|downloading|fetching|updating|blocking waiting for file lock|npm warn|npm notice|\[=*>?\s*\]|\d{1,3}%\|)")
-            .expect("valid progress noise regex")
+        Regex::new(
+            r"(?i)^\s*(?:compiling|downloading|fetching|updating|blocking waiting for file lock|npm warn|npm notice|\[=*>?\s*\]|\d{1,3}%\|)",
+        )
+        .expect("valid progress noise regex")
     })
 }
 
@@ -368,9 +370,24 @@ mod tests {
         let mut req = json!({
             "model": "claude-sonnet-4-6",
             "messages": [
-                { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": "1", "content": big_file }] },
-                { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": "2", "content": "short ok" }] },
-                { "role": "user", "content": [{ "type": "tool_result", "tool_use_id": "3", "content": big_file }] }
+                {
+                    "role": "user",
+                    "content": [
+                        { "type": "tool_result", "tool_use_id": "1", "content": big_file }
+                    ]
+                },
+                {
+                    "role": "user",
+                    "content": [
+                        { "type": "tool_result", "tool_use_id": "2", "content": "short ok" }
+                    ]
+                },
+                {
+                    "role": "user",
+                    "content": [
+                        { "type": "tool_result", "tool_use_id": "3", "content": big_file }
+                    ]
+                }
             ]
         });
 

@@ -167,16 +167,26 @@ fn build_warnings(stats: &CompressionStats) -> Vec<String> {
         ));
     }
     if stats.blank_lines_removed > 0 {
-        warnings.push(format!("Blank-line runs collapsed ({} blank lines removed)", stats.blank_lines_removed));
+        warnings.push(format!(
+            "Blank-line runs collapsed ({} blank lines removed)",
+            stats.blank_lines_removed
+        ));
     }
     if stats.whitespace_chars_removed > 0 {
-        warnings.push(format!("Trailing whitespace trimmed ({} bytes)", stats.whitespace_chars_removed));
+        warnings.push(format!(
+            "Trailing whitespace trimmed ({} bytes)",
+            stats.whitespace_chars_removed
+        ));
     }
     warnings
 }
 
 /// Run the benchmark for one input file. The input is never modified.
-pub fn run_bench(input: &Path, model_flag: Option<String>, pricing_file: Option<&Path>) -> Result<BenchReport> {
+pub fn run_bench(
+    input: &Path,
+    model_flag: Option<String>,
+    pricing_file: Option<&Path>,
+) -> Result<BenchReport> {
     let raw = std::fs::read_to_string(input)
         .with_context(|| format!("failed to read input file {}", input.display()))?;
 
@@ -215,7 +225,9 @@ pub fn run_bench(input: &Path, model_flag: Option<String>, pricing_file: Option<
 
     let mut warnings = build_warnings(&stats);
     if raw_fallback {
-        warnings.push("no text content could be extracted; the file was treated as raw text".to_string());
+        warnings.push(
+            "no text content could be extracted; the file was treated as raw text".to_string(),
+        );
     }
 
     Ok(BenchReport {
@@ -279,17 +291,28 @@ pub fn render_bench(report: &BenchReport) -> String {
 
     let cost_diff = report.before_usd - report.after_usd;
     out.push_str("Estimated cost difference:\n");
-    out.push_str(&format!("  before: ~${:.4}   after: ~${:.4}   difference: ~${:.4}\n", report.before_usd, report.after_usd, cost_diff));
+    out.push_str(&format!(
+        "  before: ~${:.4}   after: ~${:.4}   difference: ~${:.4}\n",
+        report.before_usd,
+        report.after_usd,
+        cost_diff
+    ));
     out.push_str("  (estimate, not provider invoice — cache-aware rates where available)\n\n");
 
     out.push_str("Transformations:\n");
     let mut any_transform = false;
     if report.stats.ansi_chars_removed > 0 {
-        out.push_str(&format!("  ANSI escapes / terminal overwrites: {} bytes\n", report.stats.ansi_chars_removed));
+        out.push_str(&format!(
+            "  ANSI escapes / terminal overwrites: {} bytes\n",
+            report.stats.ansi_chars_removed
+        ));
         any_transform = true;
     }
     if report.stats.whitespace_chars_removed > 0 {
-        out.push_str(&format!("  Trailing whitespace: {} bytes\n", report.stats.whitespace_chars_removed));
+        out.push_str(&format!(
+            "  Trailing whitespace: {} bytes\n",
+            report.stats.whitespace_chars_removed
+        ));
         any_transform = true;
     }
     if report.stats.blank_lines_removed > 0 {
@@ -297,11 +320,17 @@ pub fn render_bench(report: &BenchReport) -> String {
         any_transform = true;
     }
     if report.stats.noise_lines_collapsed > 0 {
-        out.push_str(&format!("  Repeated/noise lines collapsed: {}\n", report.stats.noise_lines_collapsed));
+        out.push_str(&format!(
+            "  Repeated/noise lines collapsed: {}\n",
+            report.stats.noise_lines_collapsed
+        ));
         any_transform = true;
     }
     if report.stats.duplicate_blocks_collapsed > 0 {
-        out.push_str(&format!("  Duplicate large blocks omitted: {}\n", report.stats.duplicate_blocks_collapsed));
+        out.push_str(&format!(
+            "  Duplicate large blocks omitted: {}\n",
+            report.stats.duplicate_blocks_collapsed
+        ));
         any_transform = true;
     }
     if !any_transform {
@@ -316,7 +345,9 @@ pub fn render_bench(report: &BenchReport) -> String {
     for w in &report.warnings {
         out.push_str(&format!("  - {w}\n"));
     }
-    out.push_str("  - Compression may change semantics: repeated or duplicate output is merged. Review the compressed text before sending it to a model.\n");
+    out.push_str(
+        "  - Compression may change semantics: repeated or duplicate output is merged. Review the compressed text before sending it to a model.\n",
+    );
     out.push_str("  - Original input preserved (the input file was never modified).\n");
     out.push_str("  - Estimates are not provider invoices.\n");
 
@@ -425,14 +456,18 @@ mod tests {
             "Compiling foo\nCompiling bar\nCompiling baz\nCompiling qux\nCompiling quux\nCompiling corge\n",
         );
         let report = run_bench(&input, None, None).unwrap();
-        assert!(report.warnings.iter().any(|w| w.contains("Repeated/noise") || w.contains("repeated")));
+        assert!(report
+            .warnings
+            .iter()
+            .any(|w| w.contains("Repeated/noise") || w.contains("repeated")));
         let _ = std::fs::remove_dir_all(input.parent().unwrap());
     }
 
     #[test]
     fn fixture_files_benchmark_without_failing() {
         // Sanitized sample fixtures must be parseable and deterministic.
-        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/bench/sample-tool-output.log");
+        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("fixtures/bench/sample-tool-output.log");
         let report = run_bench(&fixture, None, None).unwrap();
         assert!(report.stats.original_tokens > 0);
         let rendered = render_bench(&report);

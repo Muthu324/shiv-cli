@@ -584,7 +584,9 @@ async fn handle_proxy_request(
 
         if is_llm_turn {
             let parsed = parser;
-            let total_input = parsed.input_tokens + parsed.cache_read_tokens + parsed.cache_creation_tokens;
+            let total_input = parsed.input_tokens
+                + parsed.cache_read_tokens
+                + parsed.cache_creation_tokens;
             let usage_source = if !parsed.stream_complete || parsed.retained_truncated {
                 "partial"
             } else if parsed.input_seen && parsed.output_seen {
@@ -733,7 +735,9 @@ data: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":272}}\n\n";
 
     #[test]
     fn sanitize_endpoint_redacts_credentials_and_userinfo() {
-        let out = sanitize_endpoint("/v1/messages?api_key=sk-secret123&token=bearertok&max_tokens=1000");
+        let out = sanitize_endpoint(
+            "/v1/messages?api_key=sk-secret123&token=bearertok&max_tokens=1000",
+        );
         assert!(!out.contains("sk-secret123"));
         assert!(!out.contains("bearertok"));
         assert!(out.contains("max_tokens=1000"));

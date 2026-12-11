@@ -194,7 +194,10 @@ pub fn load_pricing_file(path: &Path) -> anyhow::Result<PricingTable> {
         let in_rate = input.input;
         let out_rate = input.output;
         if in_rate.is_none() && out_rate.is_none() {
-            anyhow::bail!("pricing file {}: entry \"{name}\" must provide \"input\" or \"output\"", path.display());
+            anyhow::bail!(
+                "pricing file {}: entry \"{name}\" must provide \"input\" or \"output\"",
+                path.display()
+            );
         }
         let in_rate = in_rate.unwrap_or(0.0);
         let out_rate = out_rate.unwrap_or(0.0);
@@ -280,7 +283,14 @@ mod tests {
     fn detailed_cost_applies_cache_rates() {
         let table = PricingTable::builtin();
         // Sonnet: input 3, cache read 0.3, cache creation 3.75 (1.25x), output 15
-        let cost = estimate_cost_usd_detailed(&table, "claude-sonnet-4-6", 1_000_000, 500_000, 200_000, 100_000);
+        let cost = estimate_cost_usd_detailed(
+            &table,
+            "claude-sonnet-4-6",
+            1_000_000,
+            500_000,
+            200_000,
+            100_000,
+        );
         // 3.00 + 0.15 + 0.75 + 1.50 = 5.40
         assert!((cost - 5.40).abs() < 1e-6);
     }

@@ -354,7 +354,11 @@ fn run_log(action: LogAction) -> Result<()> {
             let start = entries.len().saturating_sub(last);
             for e in &entries[start..] {
                 let content_note = if e.content_saved {
-                    if show_content { "content stored" } else { "content stored (hidden — pass --show-content to print)" }
+                    if show_content {
+                        "content stored"
+                    } else {
+                        "content stored (hidden — pass --show-content to print)"
+                    }
                 } else {
                     "metadata only (no content stored)"
                 };

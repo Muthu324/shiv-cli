@@ -65,7 +65,10 @@ impl SessionReport {
 ///   SQLite databases (`state.vscdb`) and are NOT parsed; only loose `.jsonl`/`.json`
 ///   files found here are scanned.
 /// - Shiv-CLI proxy logs: `~/.shiv-cli/sessions` (or `$SHIV_CLI_HOME/sessions`).
-fn session_source_paths(home: &Path, env: &dyn Fn(&str) -> Option<String>) -> Vec<(&'static str, PathBuf, usize, &'static [&'static str])> {
+fn session_source_paths(
+    home: &Path,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Vec<(&'static str, PathBuf, usize, &'static [&'static str])> {
     let mut out: Vec<(&'static str, PathBuf, usize, &'static [&'static str])> = Vec::new();
 
     // 1. Claude Code transcripts (`~/.claude/projects/**/*.jsonl`)
@@ -86,7 +89,11 @@ fn session_source_paths(home: &Path, env: &dyn Fn(&str) -> Option<String>) -> Ve
     }
     out.push((
         "cursor",
-        home.join("Library").join("Application Support").join("Cursor").join("User").join("workspaceStorage"),
+        home.join("Library")
+            .join("Application Support")
+            .join("Cursor")
+            .join("User")
+            .join("workspaceStorage"),
         5,
         &["jsonl", "json"],
     ));
@@ -111,7 +118,10 @@ fn session_source_paths(home: &Path, env: &dyn Fn(&str) -> Option<String>) -> Ve
 /// Walks source directories for Claude Code, Cursor, and Shiv-CLI sessions.
 /// `home` and `env` are injectable so the path resolution logic is unit-testable
 /// on any platform; the default caller uses the real environment.
-pub fn discover_sessions_for(home: &Path, env: &dyn Fn(&str) -> Option<String>) -> Vec<(String, PathBuf)> {
+pub fn discover_sessions_for(
+    home: &Path,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Vec<(String, PathBuf)> {
     let mut found: Vec<(String, PathBuf)> = Vec::new();
     let mut seen_dirs: HashSet<PathBuf> = HashSet::new();
 
@@ -288,15 +298,29 @@ pub fn analyze_session_file(source: &str, path: &Path) -> Result<SessionReport> 
                             model = m.to_string();
                         }
                     }
-                    if let Some(msg) = req.get("message").and_then(|m| m.get("text")).and_then(Value::as_str) {
+                    if let Some(msg) = req
+                        .get("message")
+                        .and_then(|m| m.get("text"))
+                        .and_then(Value::as_str)
+                    {
                         estimated_in += count_tokens(msg);
-                        inspect_block_bloat(msg, &mut seen_large_hashes, &mut bloat, &mut compressible_tokens);
+                        inspect_block_bloat(
+                            msg,
+                            &mut seen_large_hashes,
+                            &mut bloat,
+                            &mut compressible_tokens,
+                        );
                     }
                     if let Some(resp) = req.get("response").and_then(Value::as_array) {
                         for part in resp {
                             if let Some(val) = part.get("value").and_then(Value::as_str) {
                                 estimated_out += count_tokens(val);
-                                inspect_block_bloat(val, &mut seen_large_hashes, &mut bloat, &mut compressible_tokens);
+                                inspect_block_bloat(
+                                    val,
+                                    &mut seen_large_hashes,
+                                    &mut bloat,
+                                    &mut compressible_tokens,
+                                );
                             }
                         }
                     }
@@ -316,7 +340,12 @@ pub fn analyze_session_file(source: &str, path: &Path) -> Result<SessionReport> 
                         } else {
                             estimated_in += tok;
                         }
-                        inspect_block_bloat(&b, &mut seen_large_hashes, &mut bloat, &mut compressible_tokens);
+                        inspect_block_bloat(
+                            &b,
+                            &mut seen_large_hashes,
+                            &mut bloat,
+                            &mut compressible_tokens,
+                        );
                     }
                 }
             }
@@ -330,7 +359,9 @@ pub fn analyze_session_file(source: &str, path: &Path) -> Result<SessionReport> 
                 if model.is_empty() {
                     model = entry.model.clone();
                 }
-                reported_in += entry.input_tokens + entry.cache_read_tokens + entry.cache_creation_tokens;
+                reported_in += entry.input_tokens
+                    + entry.cache_read_tokens
+                    + entry.cache_creation_tokens;
                 reported_out += entry.output_tokens;
                 bloat.noise_and_ansi_tokens += entry.bloat_tokens;
                 compressible_tokens += entry.saved_tokens;
@@ -396,7 +427,12 @@ pub fn analyze_session_file(source: &str, path: &Path) -> Result<SessionReport> 
                 } else {
                     estimated_in += tok;
                 }
-                inspect_block_bloat(&b, &mut seen_large_hashes, &mut bloat, &mut compressible_tokens);
+                inspect_block_bloat(
+                    &b,
+                    &mut seen_large_hashes,
+                    &mut bloat,
+                    &mut compressible_tokens,
+                );
             }
         }
     }
@@ -567,15 +603,25 @@ mod tests {
     #[test]
     fn windows_source_paths_include_appdata_cursor_locations() {
         let home = PathBuf::from("C:/Users/someone");
-        let env: std::collections::HashMap<&'static str, &'static str> = std::collections::HashMap::from([
-            ("APPDATA", "C:/Users/someone/AppData/Roaming"),
-        ]);
+        let env: std::collections::HashMap<&'static str, &'static str> =
+            std::collections::HashMap::from([(
+                "APPDATA",
+                "C:/Users/someone/AppData/Roaming",
+            )]);
         let paths = session_source_paths(&home, &|k| env.get(k).map(|s| s.to_string()));
 
         // Claude Code lives under %USERPROFILE%\.claude\projects on Windows
-        let claude = paths.iter().find(|(src, _, _, _)| *src == "claude-code").unwrap().1.clone();
+        let claude = paths
+            .iter()
+            .find(|(src, _, _, _)| *src == "claude-code")
+            .unwrap()
+            .1
+            .clone();
         let claude_str = claude.to_string_lossy().replace('\\', "/");
-        assert!(claude_str.contains(".claude") && claude_str.ends_with("projects"), "got: {claude}");
+        assert!(
+            claude_str.contains(".claude") && claude_str.ends_with("projects"),
+            "got: {claude}"
+        );
 
         // Cursor IDE storage under %APPDATA%\Cursor\User\...
         let cursor: Vec<PathBuf> = paths
@@ -583,22 +629,43 @@ mod tests {
             .filter(|(src, _, _, _)| *src == "cursor")
             .map(|(_, p, _, _)| p.clone())
             .collect();
-        let cursor_strs: Vec<String> = cursor.iter().map(|p| p.to_string_lossy().replace('\\', "/")).collect();
-        assert!(cursor_strs.iter().any(|s| s.contains("AppData/Roaming")), "got: {cursor_strs:?}");
-        assert!(cursor_strs.iter().any(|s| s.contains("Cursor/User/workspaceStorage")), "got: {cursor_strs:?}");
+        let cursor_strs: Vec<String> = cursor
+            .iter()
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .collect();
+        assert!(
+            cursor_strs.iter().any(|s| s.contains("AppData/Roaming")),
+            "got: {cursor_strs:?}"
+        );
+        assert!(
+            cursor_strs
+                .iter()
+                .any(|s| s.contains("Cursor/User/workspaceStorage")),
+            "got: {cursor_strs:?}"
+        );
 
         // Cursor CLI storage under ~/.cursor/projects
-        assert!(cursor_strs.iter().any(|s| s.ends_with(".cursor/projects")), "got: {cursor_strs:?}");
+        assert!(
+            cursor_strs.iter().any(|s| s.ends_with(".cursor/projects")),
+            "got: {cursor_strs:?}"
+        );
     }
 
     #[test]
     fn claude_config_dir_overrides_claude_source() {
         let home = PathBuf::from("/home/someone");
-        let env: std::collections::HashMap<&'static str, &'static str> = std::collections::HashMap::from([
-            ("CLAUDE_CONFIG_DIR", "/srv/tenant-a/.claude"),
-        ]);
+        let env: std::collections::HashMap<&'static str, &'static str> =
+            std::collections::HashMap::from([(
+                "CLAUDE_CONFIG_DIR",
+                "/srv/tenant-a/.claude",
+            )]);
         let paths = session_source_paths(&home, &|k| env.get(k).map(|s| s.to_string()));
-        let claude = paths.iter().find(|(src, _, _, _)| *src == "claude-code").unwrap().1.clone();
+        let claude = paths
+            .iter()
+            .find(|(src, _, _, _)| *src == "claude-code")
+            .unwrap()
+            .1
+            .clone();
         let claude_str = claude.to_string_lossy().replace('\\', "/");
         assert_eq!(claude_str, "/srv/tenant-a/.claude/projects");
     }
@@ -615,7 +682,10 @@ mod tests {
         let env = |_: &str| None;
         let found = discover_sessions_for(&home, &env);
 
-        assert!(found.iter().any(|(src, p)| src == "claude-code" && p == &transcript), "got: {found:?}");
+        assert!(
+            found.iter().any(|(src, p)| src == "claude-code" && p == &transcript),
+            "got: {found:?}"
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }
