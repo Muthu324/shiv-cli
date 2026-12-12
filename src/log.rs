@@ -318,7 +318,7 @@ impl SessionLogger {
             let mut last_entry: Option<SessionLogEntry> = None;
             for line in raw.lines().filter(|l| !l.trim().is_empty()) {
                 let entry: SessionLogEntry = serde_json::from_str(line)
-                    .with_context(|| format!("failed to parse existing log entry"))?;
+                    .with_context(|| "failed to parse existing log entry")?;
                 last_entry = Some(entry);
             }
             if let Some(entry) = last_entry {
