@@ -5,6 +5,8 @@ Thank you for your interest in Shiv CLI. This document describes how to set up t
 ## Ground rules
 
 - **Local-first, private by default.** Do not send data anywhere. Do not add telemetry, analytics, update checks, or external phone-home. Session logs, transcripts and content are never transmitted.
+- **Terminal-only, local-only distribution.** Shiv CLI ships as a local CLI only. No web host, no hosted service, no web app, no desktop app or packaged installers (`.exe`, `.deb`, etc.), and no binary updater. Do not add a release/distribution pipeline for those.
+- **No enterprise/cloud features in this repo.** Enterprise/cloud capabilities (organization-wide policies, centralized audit, SSO/RBAC, rollouts) belong to the future paid cloud plan, not the open-source source tree here. Do not implement or scaffold them in this repository.
 - **Metadata-first logging.** Raw prompt/response content is never stored unless the user passes `--log-content` (proxy). Log content is hashed and redacted whenever redaction is enabled.
 - **Estimates, not truth.** Token counts are `cl100k_base` approximations. Costs are estimates from a versioned pricing table. Never present recomputed values as provider-exact, invoice data, or audit results.
 - **Compression is opt-in.** Do not enable compression by default. Preserve the original input for comparison.
@@ -25,7 +27,7 @@ cargo fmt
 ```
 
 - Lint/format: `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`.
-- Advisory check: `cargo audit` (or `rustsec/audit-check` in CI).
+- Advisory check: `cargo audit` (run in CI from a prebuilt binary — no Rust toolchain required there).
 
 ## Layout
 

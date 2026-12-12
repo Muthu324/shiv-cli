@@ -5,9 +5,6 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Muthu324/shiv-cli/releases">
-    <img src="https://img.shields.io/github/v/release/Muthu324/shiv-cli?style=for-the-badge&color=blue" alt="Latest Release">
-  </a>
   <a href="LICENSE.md">
     <img src="https://img.shields.io/github/license/Muthu324/shiv-cli?style=for-the-badge" alt="License">
   </a>
@@ -20,6 +17,8 @@
 **Shiv** is a local-first CLI for understanding and improving coding-agent sessions: what they cost, where context is wasted, and what was recorded.
 
 It runs entirely on your machine, stores metadata in a local append-only log, and forwards requests to your configured upstream provider only through your own loopback proxy.
+
+**Local terminal only.** Shiv CLI is a local-first command-line tool: no web host, no hosted service, no desktop app or installer builds (`.exe`, `.deb`, packages, updater, …). Installation is from source (`cargo install --path .`). Everything stays on your machine.
 
 ---
 
@@ -184,88 +183,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup and architectur
 
 ---
 
-## Open Source vs. Enterprise
-
-Shiv CLI is the open-source foundation.
-
-The enterprise control plane is a product direction being explored with engineering design partners. It is not a claim that all centralized capabilities are already available.
-
-| Capability                | Shiv CLI          | Enterprise direction         |
-| ------------------------- | ----------------- | ---------------------------- |
-| Local session scanning    | Available         | Included                     |
-| Context compression       | Available         | Extended capabilities        |
-| Session spend alerts      | Available         | Organization-wide budgets    |
-| Local audit records       | Available         | Centralized audit management |
-| Developer-level analytics | Local inspection  | Centralized team reporting   |
-| Organization policies     | Not available yet | Planned                      |
-| SSO and RBAC              | Not available yet | Planned                      |
-| Centralized governance    | Not available yet | Planned                      |
-
-## Building the next generation of AI coding-agent infrastructure
-
-We are exploring a centralized control plane for engineering organizations adopting AI coding agents.
-
-The longer-term direction includes:
-
-- Organization-wide AI coding-agent usage visibility.
-- Developer and project-level cost analytics.
-- Centralized budget and policy management.
-- Verifiable audit infrastructure.
-- Enterprise identity and access management.
-- Private deployment options.
-
-Our goal is to understand what engineering teams actually need before building these capabilities.
-
----
-
-## Design Partner Program
-
-### Help shape Shiv Enterprise.
-
-We are looking for a small number of engineering teams actively using AI coding agents.
-
-**Ideal design partners:**
-
-- Software engineering companies.
-- AI-native startups.
-- Engineering organizations using Claude Code, Cursor or compatible agents.
-- Teams interested in cost visibility, runtime monitoring and auditability.
-
-### Founding Design Partner Pilot
-
-**$1,000 USD · 14-day engagement**
-
-The proposed pilot includes:
-
-1. Engineering workflow assessment.
-2. Shiv CLI deployment in an agreed test environment.
-3. Evaluation of available usage and cost visibility.
-4. Audit-log integrity demonstration.
-5. Enterprise governance gap analysis.
-6. Final technical findings and prioritized roadmap.
-7. Direct founder engineering collaboration.
-
-**What we want from partners:**
-
-- A technical point of contact.
-- An agreed test environment.
-- Feedback from participating developers.
-- Two product review sessions.
-- Honest feedback about the product's usefulness and limitations.
-
-The pilot scope will be agreed before payment. Enterprise capabilities not yet implemented will be evaluated as requirements, not represented as existing functionality.
-
-**Interested in becoming a founding design partner?**
-
-[Book a 15-minute architecture walkthrough](https://calendly.com/muthurajp00)
-
-Or open a discussion through [GitHub Issues](https://github.com/Muthu324/shiv-cli/issues).
-
----
-
 ## Roadmap
 
-Our priorities are driven by real developer feedback.
+Priorities are driven by real developer feedback. Shiv CLI stays a local, terminal-only tool — no hosted service, no packaged installers, no web app.
 
 - [x] Native Rust CLI foundation
 - [x] Local session scanning
@@ -276,11 +196,7 @@ Our priorities are driven by real developer feedback.
 - [x] Offline `shiv bench` benchmark
 - [x] Privacy-first default logging
 - [ ] Expanded agent integrations
-- [ ] Improved installation and cross-platform releases
-- [ ] Organization-level usage reporting
-- [ ] Centralized policy management
-- [ ] Enterprise identity and access management
-- [ ] Private enterprise deployment
+- [ ] More local benchmarks and fixtures
 
 Check [GitHub Issues](https://github.com/Muthu324/shiv-cli/issues) for current development priorities.
 
@@ -305,7 +221,6 @@ Start here:
 
 - [Open an issue](https://github.com/Muthu324/shiv-cli/issues)
 - [Explore the source](https://github.com/Muthu324/shiv-cli/tree/main/src)
-- [View releases](https://github.com/Muthu324/shiv-cli/releases)
 - [CONTRIBUTING.md](CONTRIBUTING.md)
 
 If you find Shiv useful, consider giving the project a star. It helps other developers discover the project.
