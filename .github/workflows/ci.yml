@@ -42,12 +42,72 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --all-targets --locked
 
+  # Prebuilt cargo-audit binaries — no Rust toolchain required.
+  # macOS/Linux: fetch via curl; Windows: fetch via PowerShell.
   audit:
-    name: cargo audit (RustSec)
-    runs-on: ubuntu-latest
+    name: cargo audit (prebuilt)
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      CARGO_AUDIT_VERSION: "0.23.0"
+      CARGO_AUDIT_TAG: cargo-audit/v0.23.0
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo install cargo-audit --locked
-      - run: cargo audit
+
+      - name: Fetch cargo-audit via curl (Linux/macOS) and run it
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          os="$(uname -s)"; arch="$(uname -m)"
+          if [ "$os" = "Darwin" ]; then
+            if [ "$arch" = "arm64" ]; then
+              target=aarch64-apple-darwin; sha256=84101204e5b8013c9a8d7251766aebdef3e7fa1a3ef040cde44d65b48b8c4056
+            else
+              target=x86_64-apple-darwin; sha256=845ec02452dd233c292be887700ac99a38a697299423081ee0d8ea1a0c961464
+            fi
+          elif [ "$arch" = "aarch64" ]; then
+            target=aarch64-unknown-linux-gnu; sha256=00eff3158429b9629abe8748e971f29f99ee53d4cff54a25072cbb15167bdda8
+          else
+            target=x86_64-unknown-linux-gnu; sha256=b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59
+          fi
+          url="https://github.com/rustsec/rustsec/releases/download/${CARGO_AUDIT_TAG}/cargo-audit-${target}-v${CARGO_AUDIT_VERSION}.tgz"
+          echo "Downloading $url"
+          curl -fsSL "$url" -o audit.tgz
+          if [ "$os" = "Darwin" ]; then
+            hash=$(shasum -a 256 audit.tgz | cut -d' ' -f1)
+          else
+            hash=$(sha256sum audit.tgz | cut -d' ' -f1)
+          fi
+          echo "sha256: $hash (expected: $sha256)"
+          if [ "$hash" != "$sha256" ]; then
+            echo "::error::sha256 mismatch for $url"
+            exit 1
+          fi
+          mkdir -p audit
+          tar -xzf audit.tgz -C audit
+          bin=$(find audit -type f -name 'cargo-audit' | head -n1)
+          test -n "$bin"
+          chmod +x "$bin"
+          "$bin" audit
+
+      - name: Fetch cargo-audit via PowerShell (Windows) and run it
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $target = "x86_64-pc-windows-msvc"
+          $sha256 = "aafeb61206730029601a72e669a12231f8674427e6248d02f6cb382cb36d56b4"
+          $url = "https://github.com/rustsec/rustsec/releases/download/${{ env.CARGO_AUDIT_TAG }}/cargo-audit-${target}-v${{ env.CARGO_AUDIT_VERSION }}.zip"
+          Write-Host "Downloading $url"
+          Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile audit.zip
+          $hash = (Get-FileHash -Algorithm SHA256 audit.zip).Hash.ToLower()
+          Write-Host "sha256: $hash (expected: $sha256)"
+          if ($hash -ne $sha256) { throw "sha256 mismatch for $url" }
+          Expand-Archive -Path audit.zip -DestinationPath audit -Force
+          $bin = Get-ChildItem -Recurse -Path audit -Filter cargo-audit.exe | Select-Object -First 1
+          if ($null -eq $bin) { throw "cargo-audit.exe not found in archive" }
+          & $bin.FullName audit
