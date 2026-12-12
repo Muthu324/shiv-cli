@@ -14,6 +14,10 @@
   </a>
 </p>
 
+
+⭐ Help us reach more developers and grow the Shiv community. Star this repo!
+
+
 **Shiv** is a local-first CLI for understanding and improving coding-agent sessions: what they cost, where context is wasted, and what was recorded.
 
 It runs entirely on your machine, stores metadata in a local append-only log, and forwards requests to your configured upstream provider only through your own loopback proxy.
