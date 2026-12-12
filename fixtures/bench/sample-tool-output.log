@@ -1,0 +1,18 @@
+$ cargo test --color=always
+[32mCompiling foo v1.0.0[0m
+Compiling bar v0.2
+Compiling baz v0.3
+Compiling qux v0.4
+Compiling quux v0.5
+
+
+
+
+running 3 tests
+test test_something ... ok
+test test_other ... ok
+test test_third ... ok
+
+test result: ok. 3 passed; 0 failed
+
+Done in 1.234s

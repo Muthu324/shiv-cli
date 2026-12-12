@@ -35,6 +35,8 @@ pub struct SessionReport {
     pub bloat: BloatBreakdown,
     pub compressible_tokens: u64,
     pub estimated_savings_usd: f64,
+    /// True when token counts came from re-estimation rather than provider usage.
+    pub usage_is_estimate: bool,
 }
 
 impl SessionReport {
@@ -47,61 +49,112 @@ impl SessionReport {
     }
 }
 
-/// Discovers local Claude Code, Cursor, and Shiv-CLI session logs in standard home directories.
-pub fn discover_local_sessions() -> Vec<(String, PathBuf)> {
-    let mut found: Vec<(String, PathBuf)> = Vec::new();
-    let home = std::env::var("HOME")
-        .or_else(|_| std::env::var("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from("."));
+/// Candidate source directories for Claude Code, Cursor, and Shiv-CLI sessions.
+///
+/// Pure and testable: paths are derived from the supplied home directory and a
+/// closure for environment variables, so tests can use synthetic Windows-like
+/// roots without touching the real environment.
+///
+/// Documented behavior:
+/// - Claude Code: `~/.claude/projects` on every platform (`%USERPROFILE%\.claude\projects`
+///   on Windows); relocated by `CLAUDE_CONFIG_DIR`.
+/// - Cursor CLI: `~/.cursor/projects` (includes `agent-transcripts/**/*.jsonl`).
+/// - Cursor IDE: `%APPDATA%\Cursor\User\workspaceStorage` (Windows),
+///   `~/Library/Application Support/Cursor/User/workspaceStorage` (macOS),
+///   `~/.config/Cursor/User/workspaceStorage` (Linux). IDE chats live mostly in
+///   SQLite databases (`state.vscdb`) and are NOT parsed; only loose `.jsonl`/`.json`
+///   files found here are scanned.
+/// - Shiv-CLI proxy logs: `~/.shiv-cli/sessions` (or `$SHIV_CLI_HOME/sessions`).
+fn session_source_paths(
+    home: &Path,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Vec<(&'static str, PathBuf, usize, &'static [&'static str])> {
+    let mut out: Vec<(&'static str, PathBuf, usize, &'static [&'static str])> = Vec::new();
 
     // 1. Claude Code transcripts (`~/.claude/projects/**/*.jsonl`)
-    let claude_dir = home.join(".claude").join("projects");
-    if claude_dir.is_dir() {
-        walk_files(&claude_dir, 4, &["jsonl"], &mut |p| {
-            found.push(("claude-code".to_string(), p));
-        });
-    }
+    let claude_base = env("CLAUDE_CONFIG_DIR")
+        .filter(|s| !s.trim().is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".claude"));
+    out.push(("claude-code", claude_base.join("projects"), 4, &["jsonl"]));
 
-    // 2. Cursor chat/agent transcripts (Linux/macOS standard paths)
-    let cursor_candidates = [
-        home.join(".cursor").join("projects"),
-        home.join(".config").join("Cursor").join("User").join("workspaceStorage"),
+    // 2. Cursor CLI transcripts (`~/.cursor/projects/**` — includes agent-transcripts)
+    out.push(("cursor", home.join(".cursor").join("projects"), 6, &["jsonl", "json"]));
+
+    // 2b. Cursor IDE storage (JSONL under workspace/global storage; SQLite is not parsed)
+    if let Some(appdata) = env("APPDATA").filter(|s| !s.trim().is_empty()) {
+        let cursor_user = PathBuf::from(appdata).join("Cursor").join("User");
+        out.push(("cursor", cursor_user.join("workspaceStorage"), 4, &["jsonl", "json"]));
+        out.push(("cursor", cursor_user.join("globalStorage"), 2, &["jsonl", "json"]));
+    }
+    out.push((
+        "cursor",
         home.join("Library")
             .join("Application Support")
             .join("Cursor")
             .join("User")
             .join("workspaceStorage"),
-    ];
-    for cdir in &cursor_candidates {
-        if cdir.is_dir() {
-            walk_files(cdir, 5, &["jsonl", "json"], &mut |p| {
-                let p_str = p.to_string_lossy();
-                if p_str.contains("chatSessions")
-                    || p_str.contains("agent-transcripts")
-                    || p.extension().and_then(|e| e.to_str()) == Some("jsonl")
-                {
-                    found.push(("cursor".to_string(), p));
-                }
-            });
-        }
-    }
+        5,
+        &["jsonl", "json"],
+    ));
+    // Respect XDG if set (Linux)
+    let xdg = env("XDG_CONFIG_HOME").filter(|s| !s.trim().is_empty());
+    let cursor_linux_base = xdg
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home.join(".config"));
+    out.push((
+        "cursor",
+        cursor_linux_base.join("Cursor").join("User").join("workspaceStorage"),
+        5,
+        &["jsonl", "json"],
+    ));
 
     // 3. Shiv-CLI local proxy logs (`~/.shiv-cli/sessions/*.jsonl`)
-    let shiv_dir = default_sessions_dir();
-    if shiv_dir.is_dir() {
-        walk_files(&shiv_dir, 2, &["jsonl"], &mut |p| {
-            found.push(("shiv-cli".to_string(), p));
+    out.push(("shiv-cli", default_sessions_dir(), 2, &["jsonl"]));
+
+    out
+}
+
+/// Walks source directories for Claude Code, Cursor, and Shiv-CLI sessions.
+/// `home` and `env` are injectable so the path resolution logic is unit-testable
+/// on any platform; the default caller uses the real environment.
+pub fn discover_sessions_for(
+    home: &Path,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Vec<(String, PathBuf)> {
+    let mut found: Vec<(String, PathBuf)> = Vec::new();
+    let mut seen_dirs: HashSet<PathBuf> = HashSet::new();
+
+    for (source, dir, depth, exts) in session_source_paths(home, env) {
+        if !dir.is_dir() {
+            continue;
+        }
+        let canon = dir.canonicalize().unwrap_or_else(|_| dir.clone());
+        if !seen_dirs.insert(canon) {
+            continue;
+        }
+        walk_files(&dir, depth, exts, &mut |p| {
+            found.push((source.to_string(), p));
         });
     }
 
     // Newest modified first
-    found.sort_by(|a, b| {
-        let ma = fs::metadata(&a.1).and_then(|m| m.modified()).ok();
-        let mb = fs::metadata(&b.1).and_then(|m| m.modified()).ok();
-        mb.cmp(&ma)
+    found.sort_by_key(|(_, p)| {
+        fs::metadata(p)
+            .and_then(|m| m.modified())
+            .map(|t| std::cmp::Reverse(t))
+            .unwrap_or(std::cmp::Reverse(std::time::SystemTime::UNIX_EPOCH))
     });
     found
+}
+
+/// Discovers local Claude Code, Cursor, and Shiv-CLI session logs in standard home directories.
+pub fn discover_local_sessions() -> Vec<(String, PathBuf)> {
+    let home = std::env::var("HOME")
+        .or_else(|_| std::env::var("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("."));
+    discover_sessions_for(home.as_path(), &|k| std::env::var(k).ok())
 }
 
 fn walk_files(dir: &Path, max_depth: usize, exts: &[&str], out: &mut dyn FnMut(PathBuf)) {
@@ -161,7 +214,7 @@ fn inspect_block_bloat(
 }
 
 /// Extracts all text segments from an Anthropic or OpenAI `content` JSON value.
-fn extract_content_blocks(content: &Value, out: &mut Vec<String>) {
+pub fn extract_content_blocks(content: &Value, out: &mut Vec<String>) {
     match content {
         Value::String(s) if !s.is_empty() => out.push(s.clone()),
         Value::Array(arr) => {
@@ -245,15 +298,29 @@ pub fn analyze_session_file(source: &str, path: &Path) -> Result<SessionReport> 
                             model = m.to_string();
                         }
                     }
-                    if let Some(msg) = req.get("message").and_then(|m| m.get("text")).and_then(Value::as_str) {
+                    if let Some(msg) = req
+                        .get("message")
+                        .and_then(|m| m.get("text"))
+                        .and_then(Value::as_str)
+                    {
                         estimated_in += count_tokens(msg);
-                        inspect_block_bloat(msg, &mut seen_large_hashes, &mut bloat, &mut compressible_tokens);
+                        inspect_block_bloat(
+                            msg,
+                            &mut seen_large_hashes,
+                            &mut bloat,
+                            &mut compressible_tokens,
+                        );
                     }
                     if let Some(resp) = req.get("response").and_then(Value::as_array) {
                         for part in resp {
                             if let Some(val) = part.get("value").and_then(Value::as_str) {
                                 estimated_out += count_tokens(val);
-                                inspect_block_bloat(val, &mut seen_large_hashes, &mut bloat, &mut compressible_tokens);
+                                inspect_block_bloat(
+                                    val,
+                                    &mut seen_large_hashes,
+                                    &mut bloat,
+                                    &mut compressible_tokens,
+                                );
                             }
                         }
                     }
@@ -273,7 +340,12 @@ pub fn analyze_session_file(source: &str, path: &Path) -> Result<SessionReport> 
                         } else {
                             estimated_in += tok;
                         }
-                        inspect_block_bloat(&b, &mut seen_large_hashes, &mut bloat, &mut compressible_tokens);
+                        inspect_block_bloat(
+                            &b,
+                            &mut seen_large_hashes,
+                            &mut bloat,
+                            &mut compressible_tokens,
+                        );
                     }
                 }
             }
@@ -287,7 +359,9 @@ pub fn analyze_session_file(source: &str, path: &Path) -> Result<SessionReport> 
                 if model.is_empty() {
                     model = entry.model.clone();
                 }
-                reported_in += entry.input_tokens;
+                reported_in += entry.input_tokens
+                    + entry.cache_read_tokens
+                    + entry.cache_creation_tokens;
                 reported_out += entry.output_tokens;
                 bloat.noise_and_ansi_tokens += entry.bloat_tokens;
                 compressible_tokens += entry.saved_tokens;
@@ -353,7 +427,12 @@ pub fn analyze_session_file(source: &str, path: &Path) -> Result<SessionReport> 
                 } else {
                     estimated_in += tok;
                 }
-                inspect_block_bloat(&b, &mut seen_large_hashes, &mut bloat, &mut compressible_tokens);
+                inspect_block_bloat(
+                    &b,
+                    &mut seen_large_hashes,
+                    &mut bloat,
+                    &mut compressible_tokens,
+                );
             }
         }
     }
@@ -362,6 +441,7 @@ pub fn analyze_session_file(source: &str, path: &Path) -> Result<SessionReport> 
         model = "claude-sonnet-4-6".to_string();
     }
 
+    let usage_is_estimate = reported_in == 0 && reported_out == 0;
     let input_tokens = if reported_in > 0 { reported_in } else { estimated_in };
     let output_tokens = if reported_out > 0 { reported_out } else { estimated_out };
     let total_tokens = input_tokens + output_tokens;
@@ -382,6 +462,7 @@ pub fn analyze_session_file(source: &str, path: &Path) -> Result<SessionReport> 
         bloat,
         compressible_tokens: capped_compressible,
         estimated_savings_usd,
+        usage_is_estimate,
     })
 }
 
@@ -408,6 +489,7 @@ pub fn render_xray_report(reports: &[SessionReport]) -> String {
     let mut sum_dup = 0u64;
     let mut sum_usd = 0.0f64;
     let mut sum_save_usd = 0.0f64;
+    let any_estimate = reports.iter().any(|r| r.usage_is_estimate);
 
     for r in reports {
         let name: String = r.session_name.chars().take(19).collect();
@@ -452,8 +534,14 @@ pub fn render_xray_report(reports: &[SessionReport]) -> String {
         "  Bloat Breakdown -> Dead Whitespace: {} tok | ANSI/Tool Noise: {} tok | Duplicate Context: {} tok\n",
         sum_ws, sum_noise, sum_dup
     ));
-    out.push_str("\nLive proxy compression + spend alerts:\n");
-    out.push_str("  shiv proxy --budget 0.50\n");
+    out.push_str(&format!(
+        "  Usage source: {}  |  Pricing table: {} (estimate, not invoice)\n",
+        if any_estimate { "mixed (some sessions re-estimated)" } else { "provider (reported usage)" },
+        crate::tokens::PRICING_TABLE_VERSION
+    ));
+    out.push_str("\nLive proxy pass-through + spend alerts (compression is opt-in):\n");
+    out.push_str("  shiv proxy --budget 0.50 --warn-at 0.80\n");
+    out.push_str("  shiv proxy --compress   # opt-in context compression\n");
     out.push_str("  ANTHROPIC_BASE_URL=http://127.0.0.1:8788 claude\n");
     out
 }
@@ -509,6 +597,137 @@ mod tests {
 
         let rendered = render_xray_report(&[report]);
         assert!(rendered.contains("LOCAL TOKEN & BLOAT X-RAY"));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn windows_source_paths_include_appdata_cursor_locations() {
+        let home = PathBuf::from("C:/Users/someone");
+        let env: std::collections::HashMap<&'static str, &'static str> =
+            std::collections::HashMap::from([(
+                "APPDATA",
+                "C:/Users/someone/AppData/Roaming",
+            )]);
+        let paths = session_source_paths(&home, &|k| env.get(k).map(|s| s.to_string()));
+
+        // Claude Code lives under %USERPROFILE%\.claude\projects on Windows
+        let claude = paths
+            .iter()
+            .find(|(src, _, _, _)| *src == "claude-code")
+            .unwrap()
+            .1
+            .clone();
+        let claude_str = claude.to_string_lossy().replace('\\', "/");
+        assert!(
+            claude_str.contains(".claude") && claude_str.ends_with("projects"),
+            "got: {claude}"
+        );
+
+        // Cursor IDE storage under %APPDATA%\Cursor\User\...
+        let cursor: Vec<PathBuf> = paths
+            .iter()
+            .filter(|(src, _, _, _)| *src == "cursor")
+            .map(|(_, p, _, _)| p.clone())
+            .collect();
+        let cursor_strs: Vec<String> = cursor
+            .iter()
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .collect();
+        assert!(
+            cursor_strs.iter().any(|s| s.contains("AppData/Roaming")),
+            "got: {cursor_strs:?}"
+        );
+        assert!(
+            cursor_strs
+                .iter()
+                .any(|s| s.contains("Cursor/User/workspaceStorage")),
+            "got: {cursor_strs:?}"
+        );
+
+        // Cursor CLI storage under ~/.cursor/projects
+        assert!(
+            cursor_strs.iter().any(|s| s.ends_with(".cursor/projects")),
+            "got: {cursor_strs:?}"
+        );
+    }
+
+    #[test]
+    fn claude_config_dir_overrides_claude_source() {
+        let home = PathBuf::from("/home/someone");
+        let env: std::collections::HashMap<&'static str, &'static str> =
+            std::collections::HashMap::from([(
+                "CLAUDE_CONFIG_DIR",
+                "/srv/tenant-a/.claude",
+            )]);
+        let paths = session_source_paths(&home, &|k| env.get(k).map(|s| s.to_string()));
+        let claude = paths
+            .iter()
+            .find(|(src, _, _, _)| *src == "claude-code")
+            .unwrap()
+            .1
+            .clone();
+        let claude_str = claude.to_string_lossy().replace('\\', "/");
+        assert_eq!(claude_str, "/srv/tenant-a/.claude/projects");
+    }
+
+    #[test]
+    fn discovery_uses_existing_dirs_and_dedupes() {
+        let dir = std::env::temp_dir().join(format!("shiv_discover_{}", uuid::Uuid::new_v4()));
+        let home = dir.join("home");
+        let claude_projects = home.join(".claude").join("projects").join("-proj");
+        fs::create_dir_all(&claude_projects).unwrap();
+        let transcript = claude_projects.join("session.jsonl");
+        fs::write(&transcript, "{\"message\":{\"role\":\"user\",\"content\":\"hi\"}}\n").unwrap();
+
+        let env = |_: &str| None;
+        let found = discover_sessions_for(&home, &env);
+
+        assert!(
+            found.iter().any(|(src, p)| src == "claude-code" && p == &transcript),
+            "got: {found:?}"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shiv_logs_are_reported_with_cache_aware_tokens() {
+        let dir = std::env::temp_dir().join(format!("shiv_xray_shivlog_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+
+        let entry = serde_json::json!({
+            "index": 0,
+            "timestamp_epoch": 1_700_000_000u64,
+            "provider": "anthropic",
+            "endpoint": "/v1/messages",
+            "model": "claude-sonnet-4-6",
+            "prompt": null,
+            "response": null,
+            "prompt_sha256": "a".repeat(64),
+            "response_sha256": "b".repeat(64),
+            "prompt_chars": 12,
+            "response_chars": 7,
+            "content_saved": false,
+            "usage_source": "provider",
+            "input_tokens": 100,
+            "cache_read_tokens": 50,
+            "cache_creation_tokens": 10,
+            "output_tokens": 20,
+            "bloat_tokens": 5,
+            "saved_tokens": 2,
+            "estimated_usd": 0.001,
+            "prev_hash": "GENESIS",
+            "entry_hash": "c".repeat(64),
+            "hash_version": 2
+        });
+        let file = dir.join("session-abc.jsonl");
+        fs::write(&file, format!("{entry}\n")).unwrap();
+
+        let report = analyze_session_file("shiv-cli", &file).unwrap();
+        assert_eq!(report.input_tokens, 160); // 100 non-cached + 50 cache read + 10 cache creation
+        assert_eq!(report.output_tokens, 20);
+        assert_eq!(report.turns, 1);
+
         let _ = fs::remove_dir_all(&dir);
     }
 }

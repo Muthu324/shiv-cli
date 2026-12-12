@@ -1,7 +1,7 @@
-use crate::budget::SpendTracker;
+use crate::budget::{SpendTracker, TurnUsage};
 use crate::compress::compress_api_payload;
-use crate::log::{LogRecordInput, SessionLogger};
-use crate::tokens::count_tokens;
+use crate::log::{LogRecordInput, LoggerOptions, SessionLogger};
+use crate::tokens::{count_tokens, PricingTable, TOKEN_ESTIMATOR_LABEL};
 use crate::xray::analyze_request_bloat;
 use anyhow::Result;
 use axum::{
@@ -20,7 +20,9 @@ use std::time::Duration;
 use tokio::sync::mpsc;
 
 const MAX_BODY_BYTES: usize = 32 * 1024 * 1024; // 32 MiB for large Claude Code / Cursor contexts
-const MAX_TAPPED_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
+const MAX_TAPPED_RESPONSE_BYTES: usize = 2 * 1024 * 1024; // fallback JSON parse only; bounded
+const MAX_RETAINED_TEXT_BYTES: usize = 256 * 1024; // retained text cap per turn
+const MAX_LINE_BUFFER_BYTES: usize = 4 * 1024 * 1024; // bounded line buffer (partial lines)
 
 #[derive(Debug, Clone)]
 pub struct ProxyConfig {
@@ -29,9 +31,15 @@ pub struct ProxyConfig {
     pub upstream: String,
     pub budget_usd: f64,
     pub warn_ratio: f64,
+    /// Context compression (opt-in; off by default — see `--compress`).
     pub compress: bool,
+    /// Redact known secrets in stored log content (default on).
     pub redact_logs: bool,
+    /// Store raw prompt/response content in session logs (opt-in; off by default).
+    pub log_content: bool,
     pub log_path: PathBuf,
+    /// Resolved pricing table used for spend estimates.
+    pub pricing: PricingTable,
 }
 
 struct ProxyState {
@@ -41,13 +49,282 @@ struct ProxyState {
     logger: Mutex<SessionLogger>,
 }
 
+/// A single response parser shared by the streaming path and the non-streaming fallback.
+/// Text is retained up to `MAX_RETAINED_TEXT_BYTES`; usage is tracked separately from
+/// retained text so no unbounded content is ever kept in memory.
+#[derive(Debug, Default)]
+pub struct ParsedUpstreamResponse {
+    pub text: String,
+    pub input_tokens: u64,
+    pub cache_read_tokens: u64,
+    pub cache_creation_tokens: u64,
+    pub output_tokens: u64,
+    /// True when the provider sent input usage (Anthropic/OpenAI shape).
+    pub input_seen: bool,
+    /// True when the provider sent output usage.
+    pub output_seen: bool,
+    /// False when the stream errored or the client disconnected mid-stream.
+    pub stream_complete: bool,
+    /// True when retained text was capped at the retention limit.
+    pub retained_truncated: bool,
+}
+
+impl ParsedUpstreamResponse {
+    fn new() -> Self {
+        Self {
+            stream_complete: true,
+            retained_truncated: false,
+            ..Self::default()
+        }
+    }
+
+    fn push_text(&mut self, s: &str) {
+        let remaining = MAX_RETAINED_TEXT_BYTES.saturating_sub(self.text.len());
+        if remaining == 0 {
+            self.retained_truncated = true;
+            return;
+        }
+        if remaining < s.len() {
+            let mut cut = remaining;
+            while cut > 0 && !s.is_char_boundary(cut) {
+                cut -= 1;
+            }
+            self.text.push_str(&s[..cut]);
+            self.retained_truncated = true;
+        } else {
+            self.text.push_str(s);
+        }
+    }
+
+    /// Process a single SSE line (`data: {...}`) or any other line; non-matching
+    /// lines are ignored.
+    fn process_sse_line(&mut self, line: &str) {
+        let line = line.trim_end();
+        let Some(data) = line.strip_prefix("data:") else {
+            return;
+        };
+        let data = data.trim();
+        if data.is_empty() || data == "[DONE]" {
+            return;
+        }
+        let Ok(v) = serde_json::from_str::<Value>(data) else {
+            return;
+        };
+        self.process_event_value(&v);
+    }
+
+    fn process_event_value(&mut self, v: &Value) {
+        // Anthropic message_start: usage on the message object.
+        if let Some(u) = v.pointer("/message/usage") {
+            let in_t = u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
+            let cr = u.get("cache_read_input_tokens").and_then(Value::as_u64).unwrap_or(0);
+            let cc = u
+                .get("cache_creation_input_tokens")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            if in_t + cr + cc > 0 {
+                self.input_tokens = in_t;
+                self.cache_read_tokens = cr;
+                self.cache_creation_tokens = cc;
+                self.input_seen = true;
+            }
+        }
+        // Final usage chunk (Anthropic message_delta / OpenAI / OpenRouter).
+        if let Some(u) = v.get("usage") {
+            let out_t = u.get("output_tokens").and_then(Value::as_u64).unwrap_or(0);
+            let prompt_t = u.get("prompt_tokens").and_then(Value::as_u64).unwrap_or(0);
+            let completion_t = u.get("completion_tokens").and_then(Value::as_u64).unwrap_or(0);
+            let in_t = u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
+            if in_t > 0 {
+                self.input_tokens = in_t;
+                self.input_seen = true;
+            }
+            if out_t > 0 {
+                self.output_tokens = out_t;
+                self.output_seen = true;
+            }
+            if prompt_t > 0 || completion_t > 0 {
+                let (i, cr, cc, o) = parse_openai_usage(u);
+                if i + cr + cc > 0 {
+                    self.input_tokens = i;
+                    self.cache_read_tokens = cr;
+                    self.cache_creation_tokens = cc;
+                    self.input_seen = true;
+                }
+                if o > 0 {
+                    self.output_tokens = o;
+                    self.output_seen = true;
+                }
+            }
+        }
+        // Text deltas (Anthropic content_block_delta and OpenAI choices delta).
+        if let Some(d) = v.pointer("/delta/text").and_then(Value::as_str) {
+            self.push_text(d);
+        }
+        if let Some(d) = v.pointer("/choices/0/delta/content").and_then(Value::as_str) {
+            self.push_text(d);
+        }
+    }
+
+    /// Parse a whole non-streaming JSON body. Used as a fallback when no SSE
+    /// data was seen — the body must therefore match the Anthropic or OpenAI
+    /// JSON response shape. The body is already size-capped by the caller.
+    fn parse_json_body(&mut self, body: &[u8]) {
+        let Ok(v) = serde_json::from_slice::<Value>(body) else {
+            return;
+        };
+        if let Some(u) = v.get("usage") {
+            let in_t = u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
+            let cr = u.get("cache_read_input_tokens").and_then(Value::as_u64).unwrap_or(0);
+            let cc = u
+                .get("cache_creation_input_tokens")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
+            let out_t = u.get("output_tokens").and_then(Value::as_u64).unwrap_or(0);
+            let prompt_t = u.get("prompt_tokens").and_then(Value::as_u64).unwrap_or(0);
+            let completion_t = u.get("completion_tokens").and_then(Value::as_u64).unwrap_or(0);
+            if in_t + cr + cc > 0 {
+                self.input_tokens = in_t;
+                self.cache_read_tokens = cr;
+                self.cache_creation_tokens = cc;
+                self.input_seen = true;
+                if out_t > 0 {
+                    self.output_tokens = out_t;
+                    self.output_seen = true;
+                }
+            } else if prompt_t > 0 || completion_t > 0 {
+                let (i, cr, _cc, o) = parse_openai_usage(u);
+                if i + cr > 0 {
+                    self.input_tokens = i;
+                    self.cache_read_tokens = cr;
+                    self.input_seen = true;
+                }
+                if o > 0 {
+                    self.output_tokens = o;
+                    self.output_seen = true;
+                }
+            }
+        }
+        // Anthropic content blocks
+        if let Some(arr) = v.get("content").and_then(Value::as_array) {
+            let texts: Vec<&str> = arr
+                .iter()
+                .filter_map(|b| b.get("text").and_then(Value::as_str))
+                .collect();
+            if !texts.is_empty() {
+                let joined = texts.join("\n");
+                self.push_text(&joined);
+            }
+        }
+        // OpenAI choices
+        if self.text.is_empty() {
+            if let Some(t) = v.pointer("/choices/0/message/content").and_then(Value::as_str) {
+                self.push_text(t);
+            }
+        }
+    }
+}
+
+/// Parses OpenAI-style usage fields, subtracts cached tokens from the
+/// non-cached input count so they are never double-counted, and returns
+/// (non-cached input, cache read, cache creation, output).
+fn parse_openai_usage(u: &Value) -> (u64, u64, u64, u64) {
+    let prompt_t = u.get("prompt_tokens").and_then(Value::as_u64).unwrap_or(0);
+    let completion_t = u.get("completion_tokens").and_then(Value::as_u64).unwrap_or(0);
+    let cached = u
+        .pointer("/prompt_tokens_details/cached_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let input = prompt_t.saturating_sub(cached);
+    (input, cached, 0, completion_t)
+}
+
+/// Parses token usage and assistant text from either SSE streams (Anthropic / OpenAI)
+/// or standard non-streaming JSON responses.
+pub fn parse_upstream_response(raw: &[u8]) -> ParsedUpstreamResponse {
+    let mut p = ParsedUpstreamResponse::new();
+    let text = String::from_utf8_lossy(raw).into_owned();
+    for line in text.lines() {
+        p.process_sse_line(line);
+    }
+    if p.text.is_empty() && !p.input_seen && !p.output_seen {
+        p.parse_json_body(raw);
+    }
+    p
+}
+
+/// Redacts query parameter values whose names look like credentials.
+/// Used before storing the endpoint or printing it — never trust a raw query string.
+fn is_sensitive_param(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    [
+        "key", "token", "secret", "password", "passwd", "pwd", "auth", "credential", "signature",
+        "sig", "session", "cookie", "private", "bearer", "access",
+    ]
+    .iter()
+    .any(|k| n.contains(k))
+}
+
+/// Sanitize an HTTP request target for local logging/printing: strips URL
+/// userinfo, keeps the path, and redacts query parameter values whose names
+/// look like credentials. Non-sensitive parameters are kept (capped in count
+/// and length) so the endpoint remains useful for debugging.
+fn sanitize_endpoint(path_and_query: &str) -> String {
+    let (raw_path, query) = match path_and_query.split_once('?') {
+        Some((p, q)) => (p, Some(q)),
+        None => (path_and_query, None),
+    };
+    // Strip URL userinfo (user:password@host) — keep the path portion.
+    let path = match raw_path.rfind('@') {
+        Some(at) => &raw_path[at + 1..],
+        None => raw_path,
+    };
+    let path = if path.is_empty() { "/" } else { path };
+
+    let mut out = path.to_string();
+    if let Some(q) = query {
+        let mut kept: Vec<String> = Vec::new();
+        for pair in q.split('&').take(20) {
+            if kept.len() >= 10 {
+                break;
+            }
+            let (name, value) = match pair.split_once('=') {
+                Some((n, v)) => (n, v),
+                None => (pair, ""),
+            };
+            let name = name.trim();
+            if name.is_empty() {
+                continue;
+            }
+            if is_sensitive_param(name) {
+                kept.push(format!("{}=[REDACTED]", name));
+            } else {
+                let value_head: String = value.chars().take(64).collect();
+                kept.push(format!("{}={}", name, value_head));
+            }
+        }
+        if !kept.is_empty() {
+            out.push('?');
+            out.push_str(&kept.join("&"));
+            // Bound total length
+            if out.chars().count() > 200 {
+                out = out.chars().take(200).collect();
+            }
+        }
+    }
+    out
+}
+
 pub async fn run_proxy(config: ProxyConfig) -> Result<()> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(300))
         .build()?;
-    let logger = SessionLogger::open(&config.log_path, config.redact_logs)?;
+    let logger = SessionLogger::open(
+        config.log_path.clone(),
+        &LoggerOptions::new(config.log_content, config.redact_logs),
+    )?;
     let active_log_path = logger.path().to_path_buf();
-    let tracker = SpendTracker::new(config.budget_usd, config.warn_ratio);
+    let tracker = SpendTracker::new(config.budget_usd, config.warn_ratio, config.pricing.clone());
 
     let state = Arc::new(ProxyState {
         config: config.clone(),
@@ -64,13 +341,31 @@ pub async fn run_proxy(config: ProxyConfig) -> Result<()> {
     let addr = SocketAddr::from(([127, 0, 0, 1], config.port));
     let listener = tokio::net::TcpListener::bind(addr).await?;
 
-    println!("\x1b[1;33m</> SHIV-CLI v1.0 · LOCAL X-RAY & COMPRESSION PROXY\x1b[0m");
+    println!("\x1b[1;33m</> SHIV-CLI v1.1 · LOCAL X-RAY & OPTIONAL COMPRESSION PROXY\x1b[0m");
     println!("  Listening   : http://{addr}  (loopback-only)");
     println!("  Upstream    : {}", config.upstream);
     println!(
         "  Compression : {}",
-        if config.compress { "ON (whitespace + tool noise + duplicate dedup)" } else { "OFF (pass-through X-Ray only)" }
+        if config.compress {
+            "ON (--compress: whitespace + tool noise + duplicate dedup)"
+        } else {
+            "OFF (pass-through X-Ray + logging)"
+        }
     );
+    println!(
+        "  Log content : {}",
+        if config.log_content {
+            "ON (--log-content; stored locally, redacted when enabled)"
+        } else {
+            "OFF (metadata + content hashes only)"
+        }
+    );
+    println!(
+        "  Redaction   : {}",
+        if config.redact_logs { "ON" } else { "OFF (known secrets may be stored)" }
+    );
+    println!("  Pricing     : {}", config.pricing.label());
+    println!("  Token est   : {TOKEN_ESTIMATOR_LABEL}");
     println!(
         "  Soft Budget : ${:.2} (warning at {:.0}%)",
         config.budget_usd,
@@ -126,118 +421,6 @@ fn extract_latest_prompt(payload: &Value) -> String {
     String::new()
 }
 
-#[derive(Debug, Default)]
-pub struct ParsedUpstreamResponse {
-    text: String,
-    input_tokens: u64,
-    output_tokens: u64,
-}
-
-/// Parses token usage and assistant text from either SSE streams (Anthropic / OpenAI)
-/// or standard non-streaming JSON responses.
-pub fn parse_upstream_response(raw: &[u8]) -> ParsedUpstreamResponse {
-    let body = String::from_utf8_lossy(raw);
-    let mut parsed = ParsedUpstreamResponse::default();
-
-    // Non-streaming JSON response
-    let trimmed = body.trim();
-    if trimmed.starts_with('{') {
-        if let Ok(v) = serde_json::from_str::<Value>(trimmed) {
-            if let Some(u) = v.get("usage") {
-                parsed.input_tokens = u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0)
-                    + u.get("cache_read_input_tokens")
-                        .and_then(Value::as_u64)
-                        .unwrap_or(0)
-                    + u.get("cache_creation_input_tokens")
-                        .and_then(Value::as_u64)
-                        .unwrap_or(0)
-                    + u.get("prompt_tokens").and_then(Value::as_u64).unwrap_or(0);
-                parsed.output_tokens = u.get("output_tokens").and_then(Value::as_u64).unwrap_or(0)
-                    + u.get("completion_tokens")
-                        .and_then(Value::as_u64)
-                        .unwrap_or(0);
-            }
-            // Anthropic content blocks
-            if let Some(arr) = v.get("content").and_then(Value::as_array) {
-                let texts: Vec<&str> = arr
-                    .iter()
-                    .filter_map(|b| b.get("text").and_then(Value::as_str))
-                    .collect();
-                parsed.text = texts.join("\n");
-            }
-            // OpenAI choices
-            if parsed.text.is_empty() {
-                if let Some(t) = v
-                    .pointer("/choices/0/message/content")
-                    .and_then(Value::as_str)
-                {
-                    parsed.text = t.to_string();
-                }
-            }
-            return parsed;
-        }
-    }
-
-    // SSE stream (`data: {...}`)
-    let mut text_buf = String::new();
-    for line in body.lines() {
-        let Some(data) = line.strip_prefix("data:") else {
-            continue;
-        };
-        let data = data.trim();
-        if data.is_empty() || data == "[DONE]" {
-            continue;
-        }
-        let Ok(v) = serde_json::from_str::<Value>(data) else {
-            continue;
-        };
-
-        // Anthropic `message_start` usage
-        if let Some(u) = v.pointer("/message/usage") {
-            let in_t = u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0)
-                + u.get("cache_read_input_tokens")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(0)
-                + u.get("cache_creation_input_tokens")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(0);
-            if in_t > 0 {
-                parsed.input_tokens = in_t;
-            }
-        }
-        // Anthropic `message_delta` or OpenAI final `usage`
-        if let Some(u) = v.get("usage") {
-            let in_t = u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0)
-                + u.get("prompt_tokens").and_then(Value::as_u64).unwrap_or(0);
-            let out_t = u.get("output_tokens").and_then(Value::as_u64).unwrap_or(0)
-                + u.get("completion_tokens")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(0);
-            if in_t > 0 {
-                parsed.input_tokens = in_t;
-            }
-            if out_t > 0 {
-                parsed.output_tokens = out_t;
-            }
-        }
-
-        // Anthropic text delta
-        if let Some(delta) = v.pointer("/delta/text").and_then(Value::as_str) {
-            text_buf.push_str(delta);
-        }
-        // OpenAI text delta
-        if let Some(delta) = v
-            .pointer("/choices/0/delta/content")
-            .and_then(Value::as_str)
-        {
-            text_buf.push_str(delta);
-        }
-    }
-
-    parsed.text = text_buf;
-    parsed
-}
-
 async fn handle_proxy_request(
     State(state): State<Arc<ProxyState>>,
     method: Method,
@@ -249,6 +432,8 @@ async fn handle_proxy_request(
         .path_and_query()
         .map(|pq| pq.as_str())
         .unwrap_or("/");
+    // Endpoint for logging/printing: sanitized so credentials never land in logs.
+    let sanitized_endpoint = sanitize_endpoint(path_and_query);
     let target_url = format!(
         "{}{}",
         state.config.upstream.trim_end_matches('/'),
@@ -267,13 +452,12 @@ async fn handle_proxy_request(
         if let Ok(mut json_val) = serde_json::from_slice::<Value>(&body) {
             if json_val.get("messages").is_some() {
                 is_llm_turn = true;
+                // Honest default: do not claim a model we don't know.
                 model = json_val
                     .get("model")
                     .and_then(Value::as_str)
-                    .unwrap_or("claude-sonnet-4-6")
+                    .unwrap_or("unknown")
                     .to_string();
-                prompt_text = extract_latest_prompt(&json_val);
-
                 let (est_in, bloat) = analyze_request_bloat(&json_val);
                 est_input_tokens = est_in;
                 bloat_tokens = bloat.total_bloat_tokens();
@@ -281,9 +465,13 @@ async fn handle_proxy_request(
                 if state.config.compress {
                     let comp_stats = compress_api_payload(&mut json_val);
                     saved_tokens = comp_stats.tokens_saved();
+                    // Log the prompt as actually sent (post-compression), never the pre-compression text.
+                    prompt_text = extract_latest_prompt(&json_val);
                     if let Ok(serialized) = serde_json::to_vec(&json_val) {
                         forward_body = serialized;
                     }
+                } else {
+                    prompt_text = extract_latest_prompt(&json_val);
                 }
             }
         }
@@ -291,7 +479,9 @@ async fn handle_proxy_request(
 
     let req_method = match reqwest::Method::from_bytes(method.as_str().as_bytes()) {
         Ok(m) => m,
-        Err(e) => return (StatusCode::BAD_REQUEST, format!("Invalid HTTP method: {e}")).into_response(),
+        Err(e) => {
+            return (StatusCode::BAD_REQUEST, format!("Invalid HTTP method: {e}")).into_response()
+        }
     };
 
     let mut req_builder = state.client.request(req_method, &target_url);
@@ -338,10 +528,12 @@ async fn handle_proxy_request(
 
     let (tx, rx) = mpsc::channel::<Result<Bytes, std::io::Error>>(64);
     let state_clone = state.clone();
-    let endpoint_owned = path_and_query.to_string();
+    let sanitized_owned = sanitized_endpoint.clone();
 
     tokio::spawn(async move {
         let mut stream = upstream_resp.bytes_stream();
+        let mut parser = ParsedUpstreamResponse::new();
+        let mut line_buf = String::new();
         let mut tapped: Vec<u8> = Vec::new();
 
         while let Some(item) = stream.next().await {
@@ -351,36 +543,91 @@ async fn handle_proxy_request(
                         let remaining = MAX_TAPPED_RESPONSE_BYTES - tapped.len();
                         tapped.extend_from_slice(&chunk[..chunk.len().min(remaining)]);
                     }
+                    // Incremental bounded SSE parse (never holds more than one chunk + one partial line).
+                    let text = String::from_utf8_lossy(&chunk).into_owned();
+                    line_buf.push_str(&text);
+                    while let Some(pos) = line_buf.find('\n') {
+                        let line = line_buf[..pos].to_string();
+                        line_buf.drain(..pos + 1);
+                        parser.process_sse_line(&line);
+                    }
+                    if line_buf.len() > MAX_LINE_BUFFER_BYTES {
+                        // Bound the line buffer; the partial line is processed, the next chunk starts fresh.
+                        let line = line_buf.trim_end().to_string();
+                        line_buf.clear();
+                        parser.process_sse_line(&line);
+                    }
                     if tx.send(Ok(chunk)).await.is_err() {
+                        parser.stream_complete = false; // client disconnected
                         break;
                     }
                 }
                 Err(err) => {
+                    parser.stream_complete = false;
                     let _ = tx.send(Err(std::io::Error::other(err.to_string()))).await;
                     break;
                 }
             }
         }
+        if !line_buf.trim().is_empty() {
+            parser.process_sse_line(line_buf.trim_end());
+        }
+
+        // Non-streaming JSON fallback: no SSE parsed and the buffer parses as JSON.
+        let looks_like_json = tapped
+            .iter()
+            .find(|&&b| !(b == b' ' || b == b'\t' || b == b'\n'))
+            == Some(&b'{');
+        if looks_like_json && parser.text.is_empty() && !parser.input_seen && !parser.output_seen {
+            parser.parse_json_body(&tapped);
+        }
 
         if is_llm_turn {
-            let parsed = parse_upstream_response(&tapped);
-            let final_in = if parsed.input_tokens > 0 {
+            let parsed = parser;
+            let total_input = parsed.input_tokens
+                + parsed.cache_read_tokens
+                + parsed.cache_creation_tokens;
+            let usage_source = if !parsed.stream_complete || parsed.retained_truncated {
+                "partial"
+            } else if parsed.input_seen && parsed.output_seen {
+                "provider"
+            } else if parsed.input_seen || parsed.output_seen {
+                "partial"
+            } else {
+                "estimated"
+            };
+
+            let final_input = if parsed.input_seen {
                 parsed.input_tokens
             } else {
                 est_input_tokens.saturating_sub(saved_tokens)
             };
-            let final_out = if parsed.output_tokens > 0 {
+            let final_output = if parsed.output_seen {
                 parsed.output_tokens
             } else {
                 count_tokens(&parsed.text)
+            };
+            let final_cache_read = if parsed.input_seen {
+                parsed.cache_read_tokens
+            } else {
+                0
+            };
+            let final_cache_creation = if parsed.input_seen {
+                parsed.cache_creation_tokens
+            } else {
+                0
             };
 
             let (turn_usd, bar_output) = {
                 let mut tracker = state_clone.tracker.lock().expect("tracker mutex");
                 let (usd, alert) = tracker.record_turn(
                     &model,
-                    final_in,
-                    final_out,
+                    TurnUsage {
+                        input_tokens: final_input,
+                        cache_read_tokens: final_cache_read,
+                        cache_creation_tokens: final_cache_creation,
+                        output_tokens: final_output,
+                    },
                     bloat_tokens,
                     saved_tokens,
                 );
@@ -391,15 +638,18 @@ async fn handle_proxy_request(
                 let mut logger = state_clone.logger.lock().expect("logger mutex");
                 logger.append(LogRecordInput {
                     provider: &state_clone.config.provider_label,
-                    endpoint: &endpoint_owned,
+                    endpoint: &sanitized_owned,
                     model: &model,
                     prompt: &prompt_text,
                     response: &parsed.text,
-                    input_tokens: final_in,
-                    output_tokens: final_out,
+                    input_tokens: final_input,
+                    cache_read_tokens: final_cache_read,
+                    cache_creation_tokens: final_cache_creation,
+                    output_tokens: final_output,
                     bloat_tokens,
                     saved_tokens,
                     estimated_usd: turn_usd,
+                    usage_source,
                 })
             };
 
@@ -409,14 +659,7 @@ async fn handle_proxy_request(
             };
 
             println!(
-                "\x1b[90m[{} · {} · in:{} out:{} · bloat:{} · saved:{} · {}]\x1b[0m\n{bar_output}",
-                model,
-                endpoint_owned,
-                final_in,
-                final_out,
-                bloat_tokens,
-                saved_tokens,
-                hash_tag
+                "\x1b[90m[{model} · {sanitized_owned} · in:{total_input} out:{final_output} · usage:{usage_source} · bloat:{bloat_tokens} · saved:{saved_tokens} · ~${turn_usd:.4}est] {hash_tag}\x1b[0m\n{bar_output}"
             );
         }
     });
@@ -450,6 +693,8 @@ data: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":272}}\n\n";
         assert_eq!(parsed.input_tokens, 525);
         assert_eq!(parsed.output_tokens, 272);
         assert_eq!(parsed.text, "Hello Rust");
+        assert!(parsed.input_seen && parsed.output_seen);
+        assert!(parsed.stream_complete);
     }
 
     #[test]
@@ -459,5 +704,98 @@ data: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":272}}\n\n";
         assert_eq!(parsed.input_tokens, 410);
         assert_eq!(parsed.output_tokens, 28);
         assert_eq!(parsed.text, "Done");
+        assert!(parsed.input_seen && parsed.output_seen);
+    }
+
+    #[test]
+    fn subtracts_cached_tokens_from_non_cached_input() {
+        let raw = br#"{"choices":[{"message":{"content":"ok"}}],"usage":{"prompt_tokens":100,"completion_tokens":30,"prompt_tokens_details":{"cached_tokens":60}}}"#;
+        let parsed = parse_upstream_response(raw);
+        assert_eq!(parsed.input_tokens, 40);
+        assert_eq!(parsed.cache_read_tokens, 60);
+        assert_eq!(parsed.output_tokens, 30);
+    }
+
+    #[test]
+    fn truncates_retained_text_but_keeps_usage() {
+        // Very large stream: retained text must be capped, usage still parsed.
+        let mut sse = String::new();
+        for i in 0..2000 {
+            sse.push_str(&format!(
+                "data: {{\"type\":\"content_block_delta\",\"delta\":{{\"type\":\"text_delta\",\"text\":\"chunk-{:04}-{}\"}}}}\n\n",
+                i, "x".repeat(200)
+            ));
+        }
+        sse.push_str("data: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":999}}\n\n");
+        let parsed = parse_upstream_response(sse.as_bytes());
+        assert!(parsed.retained_truncated);
+        assert!(parsed.text.len() <= MAX_RETAINED_TEXT_BYTES);
+        assert_eq!(parsed.output_tokens, 999);
+    }
+
+    #[test]
+    fn sanitize_endpoint_redacts_credentials_and_userinfo() {
+        let out = sanitize_endpoint(
+            "/v1/messages?api_key=sk-secret123&token=bearertok&max_tokens=1000",
+        );
+        assert!(!out.contains("sk-secret123"));
+        assert!(!out.contains("bearertok"));
+        assert!(out.contains("max_tokens=1000"));
+        assert!(out.contains("api_key=[REDACTED]"));
+
+        let out = sanitize_endpoint("http://user:password@example.com/path?token=abc");
+        assert!(!out.contains("password"));
+        assert!(!out.contains("abc"));
+
+        let out = sanitize_endpoint("/v1/messages?page=2&limit=10");
+        assert_eq!(out, "/v1/messages?page=2&limit=10");
+
+        let empty_path = sanitize_endpoint("?token=abc");
+        assert!(!empty_path.contains("abc"));
+    }
+
+    #[test]
+    fn sensitive_param_detection_is_case_insensitive() {
+        assert!(is_sensitive_param("API_KEY"));
+        assert!(is_sensitive_param("authorization"));
+        assert!(is_sensitive_param("password"));
+        assert!(is_sensitive_param("session_token"));
+        assert!(!is_sensitive_param("page"));
+        assert!(!is_sensitive_param("limit"));
+    }
+
+    #[test]
+    fn extract_latest_prompt_finds_last_user_text() {
+        let payload = serde_json::json!({
+            "model": "claude-sonnet-4-6",
+            "messages": [
+                {"role": "user", "content": [{"type": "text", "text": "first"}]},
+                {"role": "assistant", "content": [{"type": "text", "text": "middle"}]},
+                {"role": "user", "content": [{"type": "text", "text": "last"}]}
+            ]
+        });
+        assert_eq!(extract_latest_prompt(&payload), "last");
+    }
+
+    #[test]
+    fn parses_openai_streaming_text_deltas_and_final_usage() {
+        let sse = b"data: {\"choices\":[{\"delta\":{\"content\":\"Hello \"}}]}\n\n\
+data: {\"choices\":[{\"delta\":{\"content\":\"world\"}}]}\n\n\
+data: {\"choices\":[],\"usage\":{\"prompt_tokens\":120,\"completion_tokens\":12}}\n\n\
+";
+        let parsed = parse_upstream_response(sse);
+        assert_eq!(parsed.text, "Hello world");
+        assert_eq!(parsed.input_tokens, 120);
+        assert_eq!(parsed.output_tokens, 12);
+        assert!(parsed.input_seen && parsed.output_seen);
+    }
+
+    #[test]
+    fn missing_usage_marks_not_seen() {
+        let sse = b"data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n";
+        let parsed = parse_upstream_response(sse);
+        assert!(!parsed.input_seen);
+        assert!(!parsed.output_seen);
+        assert_eq!(parsed.text, "hi");
     }
 }

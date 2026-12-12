@@ -6,3 +6,7 @@
 .env
 .env.*
 .DS_Store
+
+# Sanitized fixtures used by the offline benchmark (never real logs)
+!fixtures/bench/*.log
+!fixtures/bench/*.jsonl

@@ -1,5 +1,12 @@
+//! SHIV CLI — local-first CLI for understanding and improving coding-agent sessions.
+//!
+//! Positioning: this tool is for *understanding* what your coding agents consume —
+//! tokens, bloat, costs, and what was recorded — not a universal "agent control
+//! plane", runtime authorization gateway, or tool-execution security enforcement system.
+#![forbid(unsafe_code)]
 #![allow(clippy::collapsible_if)]
 
+mod bench;
 mod budget;
 mod compress;
 mod log;
@@ -16,8 +23,8 @@ use std::path::PathBuf;
 #[derive(Parser, Debug)]
 #[command(
     name = "shiv",
-    version = "1.0.0",
-    about = "Shiv-Cli: Local Token & Bloat X-Ray, Context Compressor, Soft Spend Alert & SHA-256 Session Logger"
+    version = "1.1.0",
+    about = "Local Token & Bloat X-Ray, optional context compression, soft spend alerts & SHA-256 session logging"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -63,7 +70,10 @@ enum Commands {
         json: bool,
     },
 
-    /// Localhost transparent proxy with live Token X-Ray, Basic Context Compression, Soft Spend Alerts & SHA-256 logging.
+    /// Localhost transparent proxy with live Token X-Ray, optional context compression, Soft Spend Alerts & SHA-256 logging.
+    ///
+    /// Privacy defaults: raw prompt/response content is NOT stored (metadata + content hashes
+    /// only); compression is OFF; known-secret redaction applies to stored content when enabled.
     Proxy {
         /// Target upstream provider preset.
         #[arg(long, value_enum, default_value_t = TargetProvider::Anthropic)]
@@ -80,15 +90,27 @@ enum Commands {
         /// Soft warning threshold ratio (0.1 - 1.0; default 0.80 = warn at 80% of budget).
         #[arg(long, default_value_t = 0.80)]
         warn_at: f64,
-        /// Disable basic context compression (run proxy in X-Ray + logging pass-through mode only).
+        /// Enable context compression (whitespace + tool noise + duplicate dedup). OFF by default;
+        /// compression can change what the model sees and removes information.
         #[arg(long)]
-        no_compress: bool,
-        /// Disable automatic secret redaction in local SHA-256 JSONL session logs.
+        compress: bool,
+        /// Store raw prompt/response content in session logs (redacted when redaction is on).
+        /// Off by default: logs keep metadata + content hashes only.
+        #[arg(long)]
+        log_content: bool,
+        /// Disable automatic secret redaction in stored session log content.
         #[arg(long)]
         no_redact: bool,
         /// Custom output path for the local SHA-256 JSONL session log.
+        /// Existing intact logs are verified and appended to; damaged logs are refused.
         #[arg(long)]
         log_file: Option<PathBuf>,
+        /// Local JSON pricing file to override built-in per-million USD rates (never leaves the machine).
+        #[arg(long)]
+        pricing_file: Option<PathBuf>,
+        /// Deprecated: compression is opt-in via --compress; this flag is ignored for compatibility.
+        #[arg(long, hide = true)]
+        no_compress: bool,
     },
 
     /// Compress dead whitespace, ANSI escapes, and repetitive tool noise from a file or stdin.
@@ -98,6 +120,19 @@ enum Commands {
         /// Print before/after token savings summary to stderr.
         #[arg(long)]
         stats: bool,
+    },
+
+    /// Offline benchmark: evaluate how much context a saved coding-agent session would save under compression.
+    /// Never modifies the input, never uploads anything.
+    Bench {
+        /// Input file: plain text, or a JSON/JSONL session transcript (text content is extracted).
+        input: PathBuf,
+        /// Model used for the cost estimate (default: model from the input if present, otherwise claude-sonnet-4-6).
+        #[arg(long)]
+        model: Option<String>,
+        /// Local JSON pricing file to override built-in per-million USD rates.
+        #[arg(long)]
+        pricing_file: Option<PathBuf>,
     },
 
     /// Inspect and cryptographically verify local SHA-256 JSONL session logs.
@@ -113,11 +148,16 @@ enum LogAction {
     List,
     /// Verify SHA-256 hash chain integrity of a session log file.
     Verify { path: PathBuf },
-    /// Show recent turns from a session log file.
+    /// Show recent turns from a session log file (metadata + content hashes).
+    /// Raw prompt/response content prints only with --show-content (and only if the log
+    /// was saved with --log-content).
     Show {
         path: PathBuf,
         #[arg(long, default_value_t = 10)]
         last: usize,
+        /// Show raw prompt/response content (requires the log to have been saved with --log-content).
+        #[arg(long)]
+        show_content: bool,
     },
 }
 
@@ -133,29 +173,44 @@ async fn main() -> Result<()> {
             port,
             budget,
             warn_at,
+            compress,
             no_compress,
+            log_content,
             no_redact,
             log_file,
+            pricing_file,
         } => {
+            let _ = no_compress; // deprecated no-op (compression was opt-in only from v1.1)
             let upstream_url = upstream.unwrap_or_else(|| target.upstream_url().to_string());
             let log_path = log_file.unwrap_or_else(|| {
                 let sid_full = uuid::Uuid::new_v4().to_string();
                 let sid = &sid_full[..8];
                 log::default_sessions_dir().join(format!("session-{sid}.jsonl"))
             });
+            let pricing = match pricing_file {
+                Some(p) => tokens::load_pricing_file(&p)?,
+                None => tokens::PricingTable::builtin(),
+            };
             proxy::run_proxy(proxy::ProxyConfig {
                 port,
                 provider_label: target.label().to_string(),
                 upstream: upstream_url,
                 budget_usd: budget,
                 warn_ratio: warn_at,
-                compress: !no_compress,
+                compress,
                 redact_logs: !no_redact,
+                log_content,
                 log_path,
+                pricing,
             })
             .await
         }
         Commands::Compress { file, stats } => run_compress(file, stats),
+        Commands::Bench {
+            input,
+            model,
+            pricing_file,
+        } => run_bench(input, model, pricing_file),
         Commands::Log { action } => run_log(action),
     }
 }
@@ -220,15 +275,22 @@ fn run_compress(file: Option<PathBuf>, show_stats: bool) -> Result<()> {
             0.0
         };
         eprintln!(
-            "▎ Tokens: {} -> {} (saved {} · {:.1}%) · ANSI stripped: {}B · Noise collapsed: {} lines",
+            "▎ Tokens: {} -> {} (saved {} · {:.1}%) · ANSI stripped: {}B · noise collapsed: {} lines · blank lines removed: {}",
             st.original_tokens,
             st.compressed_tokens,
             st.tokens_saved(),
             pct,
             st.ansi_chars_removed,
-            st.noise_lines_collapsed
+            st.noise_lines_collapsed,
+            st.blank_lines_removed
         );
     }
+    Ok(())
+}
+
+fn run_bench(input: PathBuf, model: Option<String>, pricing_file: Option<PathBuf>) -> Result<()> {
+    let report = bench::run_bench(&input, model, pricing_file.as_deref())?;
+    print!("{}", bench::render_bench(&report));
     Ok(())
 }
 
@@ -277,7 +339,11 @@ fn run_log(action: LogAction) -> Result<()> {
             );
             Ok(())
         }
-        LogAction::Show { path, last } => {
+        LogAction::Show {
+            path,
+            last,
+            show_content,
+        } => {
             let raw = fs::read_to_string(&path)
                 .with_context(|| format!("failed to read {}", path.display()))?;
             let entries: Vec<log::SessionLogEntry> = raw
@@ -287,21 +353,44 @@ fn run_log(action: LogAction) -> Result<()> {
                 .collect();
             let start = entries.len().saturating_sub(last);
             for e in &entries[start..] {
-                let p_preview: String = e.prompt.chars().take(120).collect();
-                let r_preview: String = e.response.chars().take(160).collect();
+                let content_note = if e.content_saved {
+                    if show_content {
+                        "content stored"
+                    } else {
+                        "content stored (hidden — pass --show-content to print)"
+                    }
+                } else {
+                    "metadata only (no content stored)"
+                };
                 println!(
-                    "▎ #{} [{} · {}] in:{} out:{} saved:{} ${:.4} sha256:{}",
+                    "▎ #{} [{} · {}] in:{} (cache r:{} c:{}) out:{} saved:{} ~${:.4} usage:{} sha256:{}",
                     e.index,
                     e.provider,
                     e.model,
                     e.input_tokens,
+                    e.cache_read_tokens,
+                    e.cache_creation_tokens,
                     e.output_tokens,
                     e.saved_tokens,
                     e.estimated_usd,
+                    if e.usage_source.is_empty() { "unknown" } else { &e.usage_source },
                     &e.entry_hash[..10.min(e.entry_hash.len())]
                 );
-                println!("  Prompt  : {}", p_preview.replace('\n', " "));
-                println!("  Response: {}\n", r_preview.replace('\n', " "));
+                println!(
+                    "  endpoint:{}",
+                    if e.endpoint.is_empty() { "(unknown)" } else { &e.endpoint }
+                );
+                println!("  content: {}", content_note);
+                if show_content && e.content_saved {
+                    if let Some(p) = &e.prompt {
+                        let preview: String = p.chars().take(120).collect();
+                        println!("  Prompt  : {}", preview.replace('\n', " "));
+                    }
+                    if let Some(r) = &e.response {
+                        let preview: String = r.chars().take(160).collect();
+                        println!("  Response: {}\n", preview.replace('\n', " "));
+                    }
+                }
             }
             Ok(())
         }

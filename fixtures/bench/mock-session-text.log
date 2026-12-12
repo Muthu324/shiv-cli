@@ -1,0 +1,3 @@
+$ curl -s "https://example.invalid/api?token=xxxxfakexxxx" | head -5
+{"status":"ok","items":["a","b"]}
+warning: notice: this is a sample log, not a real capture
