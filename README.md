@@ -1,8 +1,8 @@
 <h1 align="center">SHIV CLI</h1>
 
-<p align="center">
+<h3 align="center">
   <strong>AI Coding-Agent Visibility, Context Optimization & Audit Logs</strong>
-</p>
+</h3>
 
 <p align="center">
   <a href="LICENSE.md">
