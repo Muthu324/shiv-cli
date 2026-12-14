@@ -1,0 +1,145 @@
+name: Release
+
+# Tag-triggered release pipeline. Pushing a `v*` tag (e.g. `v2.0.0`) builds
+# prebuilt binaries for Linux x86_64, macOS (arm64 + x86_64) and Windows x86_64,
+# packages them as plain tarballs/zip, and publishes them to a GitHub Release
+# alongside the one-line installers (`install.sh` / `install.ps1`) and a
+# checksums file. No desktop app, no .exe installer, no .deb/.msi, no updater.
+#
+# Conditions are intentionally strict: the tag must match Cargo.toml, and the
+# release runs only after the full test suite passes.
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    name: gate — cargo test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --all-targets --locked
+
+  build:
+    name: build ${{ matrix.label }}
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { label: linux-x86_64,   runner: ubuntu-latest,  target: x86_64-unknown-linux-gnu, ext: tar.gz }
+          - { label: macos-aarch64,  runner: macos-latest,    target: aarch64-apple-darwin,     ext: tar.gz }
+          - { label: macos-x86_64,   runner: macos-latest,    target: x86_64-apple-darwin,      ext: tar.gz }
+          - { label: windows-x86_64, runner: windows-latest,  target: x86_64-pc-windows-msvc,   ext: zip }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check tag matches Cargo.toml version
+        shell: bash
+        run: |
+          tag="${{ github.ref_name }}"
+          ver=$(sed -nE 's/^version = "([^"]+)"/\1/p' Cargo.toml | head -n 1)
+          echo "tag=$tag, Cargo.toml version=$ver"
+          if [ "$tag" != "v$ver" ]; then
+            echo "::error::tag $tag does not match Cargo.toml version v$ver — bump the version (Cargo.toml, Cargo.lock, src/main.rs, src/proxy.rs) before tagging"
+            exit 1
+          fi
+
+      - name: Build
+        shell: bash
+        run: cargo build --release --locked --bin shiv --target "${{ matrix.target }}"
+
+      - name: Package (Linux/macOS)
+        if: matrix.ext == 'tar.gz'
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="shiv-cli-${{ matrix.label }}.tar.gz"
+          mkdir -p package
+          cp "target/${{ matrix.target }}/release/shiv" package/shiv
+          cp LICENSE.md package/LICENSE.md
+          tar -czvf "$stage" -C package shiv LICENSE.md
+
+      - name: Package (Windows)
+        if: matrix.ext == 'zip'
+        shell: pwsh
+        run: |
+          $stage = "shiv-cli-${{ matrix.label }}.zip"
+          New-Item -ItemType Directory -Path package -Force | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/shiv.exe" package/shiv.exe
+          Copy-Item LICENSE.md package/LICENSE.md
+          Compress-Archive -Path @('package/shiv.exe', 'package/LICENSE.md') -DestinationPath $stage -Force
+
+      - name: Compute per-asset sha256
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="shiv-cli-${{ matrix.label }}.${{ matrix.ext }}"
+          sha256sum "$stage" | cut -d' ' -f1 > "${stage}.sha256"
+          cat "${stage}.sha256"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: "shiv-cli-${{ matrix.label }}"
+          path: |
+            shiv-cli-${{ matrix.label }}.*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Collect artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: "shiv-cli-*"
+          merge-multiple: true
+
+      - name: Collect combined checksums file
+        shell: bash
+        run: |
+          set -euo pipefail
+          : > shiv-cli-checksums.txt
+          for f in shiv-cli-*.tar.gz shiv-cli-*.zip; do
+            [ -f "$f" ] || continue
+            echo "$(sha256sum "$f" | cut -d' ' -f1)  $f" >> shiv-cli-checksums.txt
+          done
+          test -s shiv-cli-checksums.txt
+          cat shiv-cli-checksums.txt
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          tag="${{ github.ref_name }}"
+          cat > notes.md <<'NOTES'
+          Prebuilt shiv-cli binaries (Linux x86_64, macOS arm64/x86_64, Windows x86_64), built by CI.
+
+          One-line install (see README):
+          - Linux/macOS:  curl -fsSL https://github.com/Muthu324/shiv-cli/releases/latest/download/install.sh | sh
+          - Windows:      irm https://github.com/Muthu324/shiv-cli/releases/latest/download/install.ps1 | iex
+
+          Binaries are plain tarballs/zips (no installers, no updater) and are verified against the checksums file included in this release. Installers never leave this repository's GitHub Releases.
+          NOTES
+          gh release create "$tag" \
+            --title "$tag" \
+            shiv-cli-*.tar.gz shiv-cli-*.zip shiv-cli-checksums.txt \
+            install.sh install.ps1 \
+            --notes-file notes.md

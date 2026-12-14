@@ -40,6 +40,7 @@
 
 ## 8. Supply chain
 - `shiv-cli` is written in Rust (`#![forbid(unsafe_code)]`). Dependency license/advisory checks run in CI (see `.github/workflows/ci.yml`).
+- **Prebuilt binaries & installers:** The `install.sh` / `install.ps1` one-liners fetch prebuilt binaries only from this repository's own GitHub Releases assets. They verify the SHA-256 checksums from the release's `shiv-cli-checksums.txt` before executing anything and fail closed on any mismatch. Nothing is downloaded from any external host, nothing runs outside the user's local machine, and no auto-update or packaged-installer pipeline exists.
 
 ## Reporting a Vulnerability
 If you discover a security vulnerability in `shiv-cli`, please do **not** open a public GitHub issue.

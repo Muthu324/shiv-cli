@@ -18,7 +18,7 @@
 
 It runs entirely on your machine, stores metadata in a local append-only log, and forwards requests to your configured upstream provider only through your own loopback proxy.
 
-**Local terminal only.** Shiv CLI is a local-first command-line tool: no web host, no hosted service, no desktop app or installer builds (`.exe`, `.deb`, packages, updater, …). Installation is from source (`cargo install --path .`). Everything stays on your machine.
+**Local terminal only.** Shiv CLI is a local-first command-line tool: no web host, no hosted service, no web app, no desktop app, no packaged installers (`.exe`/`.deb`/`.msi` installer builds) and no auto-updater. Prebuilt binaries are published as GitHub Releases assets — plain tarballs/zips with a one-line curl/PowerShell installer (Linux/macOS `curl | sh`, Windows `irm | iex`) — or you can install from source. Everything stays on your machine.
 
 ---
 
@@ -26,12 +26,26 @@ It runs entirely on your machine, stores metadata in a local append-only log, an
 
 ### Requirements
 
-- Linux, macOS or Windows
-- Rust 1.85 or later (for source installation)
+- Linux, macOS or Windows (one-line installers support `linux-x86_64`, `macos-aarch64`, `macos-x86_64`, `windows-x86_64`; other platforms build from source)
+- Rust 1.85 or later (for source installation only)
 
 ### Install
 
-From source:
+**Linux / macOS (one-line installer):**
+
+```bash
+curl -fsSL https://github.com/Muthu324/shiv-cli/releases/latest/download/install.sh | sh
+```
+
+**Windows (one-line installer, PowerShell):**
+
+```powershell
+irm https://github.com/Muthu324/shiv-cli/releases/latest/download/install.ps1 | iex
+```
+
+The installers download the prebuilt `shiv` binary from this project's own GitHub Releases, verify its SHA-256 checksum, and install it to `~/.local/bin` (Linux/macOS) or `%LOCALAPPDATA%\Programs\shiv-cli` (Windows). No external hosts, no updater, no desktop app.
+
+**From source:**
 
 ```bash
 git clone https://github.com/Muthu324/shiv-cli.git
@@ -192,13 +206,26 @@ Upstream failures return `502`. Inspection/logging failures never turn into sile
 | Claude Code      | ✓ Proxy + transcripts                    | `%USERPROFILE%\.claude\projects\<project>\<session-id>.jsonl` |
 | Cursor           | ✓ Proxy + transcripts                    | `~/.cursor/projects/<encoded>/...jsonl` (CLI) and app-data state (IDE) |
 
+## Releases
+
+Releases are cut from annotated tags (`v*`, e.g. `v2.0.0`). Pushing a tag triggers `.github/workflows/release.yml`, which:
+
+1. runs the full test suite (`cargo test --all-targets --locked`) — release is blocked if it fails,
+2. verifies the tag matches `Cargo.toml`,
+3. builds prebuilt binaries (Linux `x86_64`, macOS `arm64` + `x86_64`, Windows `x86_64`) and packages them as plain `.tar.gz`/`.zip` assets (no desktop app, no `.exe`/`.deb`/`.msi` installer builds, no updater),
+4. publishes them to the GitHub Release alongside `install.sh`/`install.ps1` and a SHA-256 checksums file.
+
+Install with the one-line commands in Quick Start. Nothing is published to any external host — binaries ship from this repository's GitHub Releases only (no web host, no hosted service).
+
+---
+
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup and architecture documentation.
 
 ---
 
 ## Roadmap
 
-Priorities are driven by real developer feedback. Shiv CLI stays a local, terminal-only tool — no hosted service, no packaged installers, no web app.
+Priorities are driven by real developer feedback. Shiv CLI stays a local, terminal-only tool — no hosted service, no web app, no desktop app, no packaged installers (`.exe`/`.deb`/`.msi` installer builds) and no auto-updater. Prebuilt binaries ship as GitHub Releases assets via a tag-triggered release workflow (`.github/workflows/release.yml`) with a one-line curl/PowerShell installer.
 
 - [x] Native Rust CLI foundation
 - [x] Local session scanning
