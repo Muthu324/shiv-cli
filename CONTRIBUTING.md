@@ -12,6 +12,7 @@ Thank you for your interest in Shiv CLI. This document describes how to set up t
 - **Compression is opt-in.** Do not enable compression by default. Preserve the original input for comparison.
 - **No fake results.** Never hardcode benchmark numbers. If a feature is not implemented or verified, say so — never imply it works.
 - **`#![forbid(unsafe_code)]`** is set at the crate root and must stay.
+- **Snapshots stay opt-in.** The proxy holds tool-use responses for pre-capture only when `--snapshot` is passed; blobs never leave the machine and never include secret-like files or oversize files (see `src/snapshot.rs`).
 
 ## Development setup
 

@@ -11,6 +11,7 @@ mod budget;
 mod compress;
 mod log;
 mod proxy;
+mod snapshot;
 mod tokens;
 mod xray;
 
@@ -23,7 +24,7 @@ use std::path::PathBuf;
 #[derive(Parser, Debug)]
 #[command(
     name = "shiv",
-    version = "1.1.0",
+    version = "2.0.0",
     about = "Local Token & Bloat X-Ray, optional context compression, soft spend alerts & SHA-256 session logging"
 )]
 struct Cli {
@@ -108,6 +109,13 @@ enum Commands {
         /// Local JSON pricing file to override built-in per-million USD rates (never leaves the machine).
         #[arg(long)]
         pricing_file: Option<PathBuf>,
+        /// Enable content-addressed file snapshots of tool calls (writes blobs to
+        /// ~/.shiv-cli/objects/ and turn manifests to ~/.shiv-cli/snapshots/<session>/).
+        /// Capture happens before the LLM response reaches the agent; post-state is
+        /// recorded when the matching tool result arrives. Opt-in: off by default.
+        /// Cannot be undone for Bash/MCP side effects (see `shiv snapshot rollback`).
+        #[arg(long)]
+        snapshot: bool,
         /// Deprecated: compression is opt-in via --compress; this flag is ignored for compatibility.
         #[arg(long, hide = true)]
         no_compress: bool,
@@ -139,6 +147,44 @@ enum Commands {
     Log {
         #[command(subcommand)]
         action: LogAction,
+    },
+
+    /// Content-addressed file snapshots of tool calls recorded by the proxy (opt-in via `--snapshot`).
+    Snapshot {
+        #[command(subcommand)]
+        action: SnapshotAction,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+enum SnapshotAction {
+    /// List recent tool-use turns recorded by the proxy (newest first).
+    List {
+        /// Maximum number of turns to display.
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+        /// Only list turns from this session id (see `--list` output).
+        #[arg(long, value_name = "ID")]
+        session: Option<String>,
+    },
+    /// Show the file diff (pre -> post) for a recorded turn.
+    Diff {
+        /// Turn id (from `shiv snapshot list`).
+        turn_id: u64,
+        /// Only consider turns from this session id.
+        #[arg(long, value_name = "ID")]
+        session: Option<String>,
+    },
+    /// Restore files as they were before a recorded turn (and everything after it).
+    Rollback {
+        /// Turn id to roll back to (reverts this turn and all subsequent turns).
+        turn_id: u64,
+        /// Preview the blast radius without applying any changes.
+        #[arg(long)]
+        dry_run: bool,
+        /// Only consider turns from this session id.
+        #[arg(long, value_name = "ID")]
+        session: Option<String>,
     },
 }
 
@@ -179,14 +225,18 @@ async fn main() -> Result<()> {
             no_redact,
             log_file,
             pricing_file,
+            snapshot,
         } => {
             let _ = no_compress; // deprecated no-op (compression was opt-in only from v1.1)
             let upstream_url = upstream.unwrap_or_else(|| target.upstream_url().to_string());
+            let sid_full = uuid::Uuid::new_v4().to_string();
+            let sid = &sid_full[..8];
             let log_path = log_file.unwrap_or_else(|| {
-                let sid_full = uuid::Uuid::new_v4().to_string();
-                let sid = &sid_full[..8];
                 log::default_sessions_dir().join(format!("session-{sid}.jsonl"))
             });
+            let workspace = std::env::current_dir()
+                .unwrap_or_else(|_| PathBuf::from("."));
+            let snap_cfg = snapshot::SnapshotConfig::load(&workspace);
             let pricing = match pricing_file {
                 Some(p) => tokens::load_pricing_file(&p)?,
                 None => tokens::PricingTable::builtin(),
@@ -202,6 +252,10 @@ async fn main() -> Result<()> {
                 log_content,
                 log_path,
                 pricing,
+                workspace: workspace.clone(),
+                session_id: sid.to_string(),
+                snapshot,
+                snapshot_max_bytes: snap_cfg.max_snapshot_bytes,
             })
             .await
         }
@@ -212,6 +266,7 @@ async fn main() -> Result<()> {
             pricing_file,
         } => run_bench(input, model, pricing_file),
         Commands::Log { action } => run_log(action),
+        Commands::Snapshot { action } => run_snapshot(action),
     }
 }
 
@@ -395,4 +450,173 @@ fn run_log(action: LogAction) -> Result<()> {
             Ok(())
         }
     }
+}
+
+
+// ---------------------------------------------------------------------------
+// shiv snapshot — content-addressed file snapshots (opt-in via proxy --snapshot)
+// ---------------------------------------------------------------------------
+
+fn find_manifest(
+    root: &PathBuf,
+    turn_id: u64,
+    session: Option<&str>,
+) -> Result<(String, snapshot::TurnManifest)> {
+    if let Some(sid) = session {
+        let records = snapshot::load_manifests(root, sid)
+            .with_context(|| format!("failed to load snapshots for session {sid}"))?;
+        if let Some(m) = records.iter().find(|m| m.turn_id == turn_id) {
+            return Ok((sid.to_string(), m.clone()));
+        }
+        anyhow::bail!("turn #{turn_id} not found in session {sid}");
+    }
+    for sid in snapshot::list_session_ids(root)? {
+        let records = match snapshot::load_manifests(root, &sid) {
+            Ok(r) => r,
+            Err(_) => continue,
+        };
+        if let Some(m) = records.iter().find(|m| m.turn_id == turn_id) {
+            return Ok((sid, m.clone()));
+        }
+    }
+    anyhow::bail!("turn #{turn_id} not found in any session (run `shiv snapshot list`)")
+}
+
+fn run_snapshot(action: SnapshotAction) -> Result<()> {
+    match action {
+        SnapshotAction::List { limit, session } => snapshot_list(limit, session),
+        SnapshotAction::Diff { turn_id, session } => snapshot_diff(turn_id, session),
+        SnapshotAction::Rollback { turn_id, dry_run, session } => {
+            snapshot_rollback(turn_id, dry_run, session)
+        }
+    }
+}
+
+fn snapshot_list(limit: usize, session: Option<String>) -> Result<()> {
+    let root = snapshot::store_root();
+    let mut entries: Vec<(String, snapshot::TurnManifest)> = Vec::new();
+    for sid in snapshot::list_session_ids(&root)? {
+        if let Some(filter) = session.as_deref() {
+            if filter != sid {
+                continue;
+            }
+        }
+        let records = match snapshot::load_manifests(&root, &sid) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("  ⚠ session {sid}: {e}");
+                continue;
+            }
+        };
+        if let Err(e) = snapshot::verify_manifests(&records) {
+            eprintln!("  ⚠ session {sid} failed verification ({e}) — skipped");
+            continue;
+        }
+        for m in records {
+            entries.push((sid.clone(), m));
+        }
+    }
+    if entries.is_empty() {
+        println!("No recorded turns yet. Start the proxy with --snapshot (e.g. `shiv proxy --snapshot ...`).");
+        return Ok(());
+    }
+    entries.sort_by(|(_, a), (_, b)| b.timestamp_ms.cmp(&a.timestamp_ms));
+    println!("{:>6}  {:<12}  {:>9}  {:<14}  {:>8}  {:>8}  {:<10}", "turn", "session", "when(ms)", "tool", "+ ~ -", "warnings", "hash");
+    for (sid, m) in entries.iter().take(limit) {
+        let (added, modified, deleted) = m.change_counts();
+        let short: String = m.manifest_hash.chars().take(8).collect();
+        println!(
+            "#{:<5}  {:<12}  {:>9}  {:<14}  +{:<2} ~{:<2} -{:<2}    {:>8}  {:<10}",
+            m.turn_id,
+            sid,
+            m.timestamp_ms,
+            m.tool_name,
+            added,
+            modified,
+            deleted,
+            m.warnings.len(),
+            short
+        );
+    }
+    Ok(())
+}
+
+fn snapshot_diff(turn_id: u64, session: Option<String>) -> Result<()> {
+    let root = snapshot::store_root();
+    let (sid, m) = find_manifest(&root, turn_id, session.as_deref())?;
+    snapshot::verify_manifests(&[m.clone()])?;
+
+    println!("▎ turn #{} · session {}", m.turn_id, sid);
+    println!("  tool: {} · args: {}", m.tool_name, m.tool_args_hash);
+    if m.full_workspace_scan {
+        println!("  (heuristic full-workspace scan — touched files cannot be predicted from the tool input)");
+    }
+    if !m.warnings.is_empty() {
+        eprintln!("  warnings ({} skipped files):", m.warnings.len());
+        for w in &m.warnings {
+            eprintln!("    ! {w}");
+        }
+    }
+
+    let mut rels: Vec<PathBuf> = m.pre_state.keys().chain(m.post_state.keys()).cloned().collect();
+    rels.sort();
+    rels.dedup();
+    if rels.is_empty() {
+        println!("  (no file changes recorded)");
+    }
+    for rel in &rels {
+        let rel_disp = rel.display().to_string();
+        let pre_e = m.pre_state.get(rel);
+        let post_e = m.post_state.get(rel);
+        let pre_bytes = pre_e
+            .filter(|e| e.exists())
+            .and_then(|e| snapshot::read_blob(&root, e.blob_sha256.as_deref().unwrap()).ok());
+        let post_bytes = post_e
+            .filter(|e| e.exists())
+            .and_then(|e| snapshot::read_blob(&root, e.blob_sha256.as_deref().unwrap()).ok());
+
+        let blob_broken = (pre_e.map(|e| e.exists()).unwrap_or(false) && pre_bytes.is_none())
+            || (post_e.map(|e| e.exists()).unwrap_or(false) && post_bytes.is_none());
+        if blob_broken {
+            eprintln!("  ! blob missing/unreadable — cannot render the diff for this file");
+            continue;
+        }
+        print!("{}", snapshot::render_diff(&rel_disp, pre_bytes.as_deref(), post_bytes.as_deref()));
+    }
+    Ok(())
+}
+
+fn snapshot_rollback(turn_id: u64, dry_run: bool, session: Option<String>) -> Result<()> {
+    let root = snapshot::store_root();
+    let cwd = std::env::current_dir()?;
+    let (sid, _m) = find_manifest(&root, turn_id, session.as_deref())?;
+    let outcome = snapshot::rollback_session_turns(&root, &cwd, &sid, turn_id, dry_run)?;
+
+    if dry_run {
+        println!("DRY-RUN — blast radius for turn #{} (session {}):", turn_id, sid);
+        println!("  turns to revert : {}", outcome.turns_reverted);
+        println!("  actions         : {}", outcome.actions.len());
+        for a in &outcome.actions {
+            println!("    · {a}");
+        }
+        if let Some(note) = &outcome.side_effect_note {
+            eprintln!("!  {note}");
+        }
+        println!();
+        println!("  (no changes applied — pass without --dry-run to apply)");
+        return Ok(());
+    }
+
+    println!("✓ Shiv restored {} file(s) across {} turn(s) (session {}).", outcome.files_restored, outcome.turns_reverted, sid);
+    if outcome.files_deleted > 0 {
+        println!("  deleted {} file(s) created during the reverted turns.", outcome.files_deleted);
+    }
+    for w in &outcome.warnings {
+        eprintln!("  ! {w}");
+    }
+    if let Some(note) = &outcome.side_effect_note {
+        eprintln!("!  {note}");
+    }
+    println!("  rollback event appended to {}", snapshot::audit_chain_path(&root, &sid).display());
+    Ok(())
 }

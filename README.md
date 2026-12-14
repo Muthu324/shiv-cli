@@ -155,6 +155,19 @@ Shiv Local Proxy (127.0.0.1)
 AI Provider API (your upstream)
 ```
 
+### 7. Time Machine: snapshot & rollback (opt-in)
+
+Pass `--snapshot` to the proxy and it records content-addressed snapshots of the files a tool call is about to change: pre-state is captured **before** a tool-use-bearing response reaches the agent, post-state is recorded when the matching tool result arrives. Blobs are deduplicated in `~/.shiv-cli/objects/` (`0600`); turn manifests land in `~/.shiv-cli/snapshots/<session_id>/manifests.jsonl` (SHA-256 hash-chained). Large files (default > 10 MiB; configurable with `max_snapshot_bytes` in `shiv.toml`) and secret-like files never enter the store — a warning is recorded in the manifest instead.
+
+```bash
+shiv snapshot list                       # recent turns: tool, files +/~/-, short hash
+shiv snapshot diff <turn_id>             # colorized diff of files before -> after
+shiv snapshot rollback <turn_id>         # restore files (and everything after) to pre-turn state
+shiv snapshot rollback <turn_id> --dry-run   # blast radius only, no changes
+```
+
+Honest limitations: Bash/MCP/unknown tools fall back to a whole-workspace scan; rollback restores local file contents only — network/DB/git side effects of reverted turns are **not** undone (a banner reminds you). The proxy streams normally when `--snapshot` is off (default).
+
 ---
 
 ## How the proxy works

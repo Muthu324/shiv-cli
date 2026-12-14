@@ -340,6 +340,12 @@ impl SessionLogger {
         &self.path
     }
 
+    /// Hash of the most recent entry in the chain (or `GENESIS` when empty).
+    /// Used by the snapshot engine to link each turn manifest to this ledger.
+    pub fn head_hash(&self) -> String {
+        self.last_hash.clone()
+    }
+
     pub fn append(&mut self, input: LogRecordInput<'_>) -> Result<SessionLogEntry> {
         // Content is hashed in the exact form that would have been stored,
         // i.e., redacted when redaction is enabled. Content is stored ONLY when
