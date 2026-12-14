@@ -19,7 +19,7 @@ use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use std::fs;
 use std::io::{self, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Parser, Debug)]
 #[command(
@@ -458,7 +458,7 @@ fn run_log(action: LogAction) -> Result<()> {
 // ---------------------------------------------------------------------------
 
 fn find_manifest(
-    root: &PathBuf,
+    root: &Path,
     turn_id: u64,
     session: Option<&str>,
 ) -> Result<(String, snapshot::TurnManifest)> {
@@ -517,11 +517,16 @@ fn snapshot_list(limit: usize, session: Option<String>) -> Result<()> {
         }
     }
     if entries.is_empty() {
-        println!("No recorded turns yet. Start the proxy with --snapshot (e.g. `shiv proxy --snapshot ...`).");
+        println!(
+            "No recorded turns yet. Start the proxy with --snapshot (e.g. `shiv proxy --snapshot ...`)."
+        );
         return Ok(());
     }
     entries.sort_by(|(_, a), (_, b)| b.timestamp_ms.cmp(&a.timestamp_ms));
-    println!("{:>6}  {:<12}  {:>9}  {:<14}  {:>8}  {:>8}  {:<10}", "turn", "session", "when(ms)", "tool", "+ ~ -", "warnings", "hash");
+    println!(
+        "{:>6}  {:<12}  {:>9}  {:<14}  {:>8}  {:>8}  {:<10}",
+        "turn", "session", "when(ms)", "tool", "+ ~ -", "warnings", "hash"
+    );
     for (sid, m) in entries.iter().take(limit) {
         let (added, modified, deleted) = m.change_counts();
         let short: String = m.manifest_hash.chars().take(8).collect();
@@ -549,7 +554,9 @@ fn snapshot_diff(turn_id: u64, session: Option<String>) -> Result<()> {
     println!("▎ turn #{} · session {}", m.turn_id, sid);
     println!("  tool: {} · args: {}", m.tool_name, m.tool_args_hash);
     if m.full_workspace_scan {
-        println!("  (heuristic full-workspace scan — touched files cannot be predicted from the tool input)");
+        println!(
+            "  (heuristic full-workspace scan — touched files cannot be predicted from the tool input)"
+        );
     }
     if !m.warnings.is_empty() {
         eprintln!("  warnings ({} skipped files):", m.warnings.len());
@@ -607,7 +614,10 @@ fn snapshot_rollback(turn_id: u64, dry_run: bool, session: Option<String>) -> Re
         return Ok(());
     }
 
-    println!("✓ Shiv restored {} file(s) across {} turn(s) (session {}).", outcome.files_restored, outcome.turns_reverted, sid);
+    println!(
+        "✓ Shiv restored {} file(s) across {} turn(s) (session {}).",
+        outcome.files_restored, outcome.turns_reverted, sid
+    );
     if outcome.files_deleted > 0 {
         println!("  deleted {} file(s) created during the reverted turns.", outcome.files_deleted);
     }

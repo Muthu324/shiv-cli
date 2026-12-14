@@ -80,7 +80,14 @@ pub fn audit_chain_path(root: &Path, session_id: &str) -> PathBuf {
 /// Files whose names look like credentials never enter the store.
 fn is_secret_like_name(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
-    if n == ".env" || n.starts_with(".env.") || n == "id_rsa" || n == "id_dsa" || n == "id_ecdsa" || n == "id_ed25519" || n.starts_with("id_ed25519.") {
+    if n == ".env"
+        || n.starts_with(".env.")
+        || n == "id_rsa"
+        || n == "id_dsa"
+        || n == "id_ecdsa"
+        || n == "id_ed25519"
+        || n.starts_with("id_ed25519.")
+    {
         return true;
     }
     matches!(
@@ -222,7 +229,10 @@ impl TurnManifest {
                 (true, false) => deleted += 1,
                 (true, true) => {
                     let pre = pre.unwrap();
-                    if pre.blob_sha256 != post.blob_sha256 || pre.size != post.size || pre.mode != post.mode {
+                    if pre.blob_sha256 != post.blob_sha256
+                        || pre.size != post.size
+                        || pre.mode != post.mode
+                    {
                         modified += 1;
                     }
                 }
@@ -560,8 +570,15 @@ pub fn extract_tool_uses(raw: &[u8]) -> Vec<ToolUseBlock> {
                     for c in tc {
                         if let Some(fn_) = c.get("function") {
                             let id = c.get("id").and_then(|i| i.as_str()).unwrap_or("").to_string();
-                            let name = fn_.get("name").and_then(|n| n.as_str()).unwrap_or("").to_string();
-                            let args = fn_.get("arguments").and_then(|a| a.as_str()).unwrap_or("{}");
+                            let name = fn_
+                                .get("name")
+                                .and_then(|n| n.as_str())
+                                .unwrap_or("")
+                                .to_string();
+                            let args = fn_
+                                .get("arguments")
+                                .and_then(|a| a.as_str())
+                                .unwrap_or("{}");
                             let input = serde_json::from_str(args).unwrap_or(serde_json::json!({}));
                             out.push(ToolUseBlock { id, name, input });
                         }
@@ -667,9 +684,10 @@ pub fn extract_targets(tool_name: &str, input: &serde_json::Value) -> (Vec<PathB
             | "plan"
             | "web_fetch"
     );
-    let is_bash = matches!(lower.as_str(), "bash" | "shell" | "zsh" | "sh" | "powershell" | "pwsh" | "cmd")
-        || lower.starts_with("mcp__")
-        || lower.starts_with("mcp_");
+    let is_bash =
+        matches!(lower.as_str(), "bash" | "shell" | "zsh" | "sh" | "powershell" | "pwsh" | "cmd")
+            || lower.starts_with("mcp__")
+            || lower.starts_with("mcp_");
     if is_bash {
         return (vec![], true);
     }
@@ -745,7 +763,9 @@ pub fn changed_entries(
         let pre_exists = pre_e.map(|e| e.exists()).unwrap_or(false);
         let post_exists = post_e.map(|e| e.exists()).unwrap_or(false);
         let changed = pre_exists != post_exists
-            || (pre_exists && post_exists && pre_e.unwrap().blob_sha256 != post_e.unwrap().blob_sha256)
+            || (pre_exists
+                && post_exists
+                && pre_e.unwrap().blob_sha256 != post_e.unwrap().blob_sha256)
             || (pre_exists && post_exists && pre_e.unwrap().size != post_e.unwrap().size)
             || (pre_exists && post_exists && pre_e.unwrap().mode != post_e.unwrap().mode);
         if changed {
@@ -992,7 +1012,7 @@ fn append_rollback_event(root: &Path, session_id: &str, outcome: &RollbackOutcom
             prev = last_hash;
         }
     }
-    let event = RollbackEvent {
+    let mut event = RollbackEvent {
         event_type: "rollback".to_string(),
         session_id: session_id.to_string(),
         target_turn_id: outcome.target_turn_id,
@@ -1005,7 +1025,6 @@ fn append_rollback_event(root: &Path, session_id: &str, outcome: &RollbackOutcom
         side_effect_note: outcome.side_effect_note.clone(),
         warnings: outcome.warnings.clone(),
     };
-    let mut event = event;
     event.event_hash = event.compute_hash();
 
     let mut opts = OpenOptions::new();
@@ -1036,7 +1055,9 @@ fn write_file_with_mode(abs: &Path, content: &[u8], mode: u32) -> io::Result<()>
     let tmp = abs
         .parent()
         .map(|p| p.join(format!(".{file_name}.shiv-tmp.{}", uuid::Uuid::new_v4())))
-        .unwrap_or_else(|| PathBuf::from(format!(".{file_name}.shiv-tmp.{}", uuid::Uuid::new_v4())));
+        .unwrap_or_else(|| {
+            PathBuf::from(format!(".{file_name}.shiv-tmp.{}", uuid::Uuid::new_v4()))
+        });
     let mut opts = OpenOptions::new();
     opts.create_new(true).write(true);
     #[cfg(unix)]
@@ -1081,12 +1102,21 @@ pub fn render_diff(file_label: &str, old: Option<&[u8]>, new: Option<&[u8]>) -> 
         prefix += 1;
     }
     let mut suffix = 0usize;
-    while suffix < a.len() - prefix && suffix < b.len() - prefix && a[a.len() - 1 - suffix] == b[b.len() - 1 - suffix] {
+    while suffix < a.len() - prefix
+        && suffix < b.len() - prefix
+        && a[a.len() - 1 - suffix] == b[b.len() - 1 - suffix]
+    {
         suffix += 1;
     }
     let mut out = String::new();
     out.push_str(&format!("\x1b[1m\x1b[36m{file_label}\x1b[0m\n"));
-    out.push_str(&format!("\x1b[36m@@ -{},{} +{},{} @@\x1b[0m\n", prefix + 1, a.len() - prefix - suffix, prefix + 1, b.len() - prefix - suffix));
+    out.push_str(&format!(
+        "\x1b[36m@@ -{},{} +{},{} @@\x1b[0m\n",
+        prefix + 1,
+        a.len() - prefix - suffix,
+        prefix + 1,
+        b.len() - prefix - suffix
+    ));
     for line in &a[prefix..a.len() - suffix] {
         out.push_str(&format!("\x1b[31m- {line}\x1b[0m\n"));
     }
@@ -1131,7 +1161,17 @@ mod tests {
         fs::write(ws.join("keep.txt"), b"content").unwrap();
         fs::create_dir_all(ws.join(".env")).unwrap();
         fs::write(ws.join(".env.secret"), b"topsecret").unwrap();
-        let captured = capture_paths(&store, &ws, &[PathBuf::from(".env.secret"), PathBuf::from("keep.txt"), PathBuf::from("new.txt")], false, 1024 * 1024);
+        let captured = capture_paths(
+            &store,
+            &ws,
+            &[
+                PathBuf::from(".env.secret"),
+                PathBuf::from("keep.txt"),
+                PathBuf::from("new.txt"),
+            ],
+            false,
+            1024 * 1024,
+        );
         let keep = captured.state.get(PathBuf::from("keep.txt").as_path());
         assert!(keep.unwrap().exists());
         // Missing file is recorded as missing (file may be created by the tool).
@@ -1156,7 +1196,10 @@ mod tests {
         fs::write(ws.join("node_modules/foo/index.js"), b"x").unwrap();
         fs::write(ws.join("src/main.rs"), b"fn main() {}").unwrap();
         let files = walk_files(&ws);
-        let names: Vec<String> = files.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        let names: Vec<String> = files
+            .iter()
+            .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+            .collect();
         assert!(names.contains(&"main.rs".to_string()));
         assert!(!names.contains(&"config".to_string()));
         assert!(!names.contains(&"index.js".to_string()));
@@ -1194,7 +1237,14 @@ mod tests {
         let mut pre = BTreeMap::new();
         let hash = sha256_hex(b"original");
         store_blob(&objects_dir(&store), &hash, b"original").unwrap();
-        pre.insert(PathBuf::from("a.txt"), FileEntry { blob_sha256: Some(hash), mode: 0o644, size: 8 });
+        pre.insert(
+            PathBuf::from("a.txt"),
+            FileEntry {
+                blob_sha256: Some(hash),
+                mode: 0o644,
+                size: 8,
+            },
+        );
         let m = TurnManifest {
             turn_id: 3,
             session_id: "s1".to_string(),

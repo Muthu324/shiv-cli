@@ -24,7 +24,8 @@ const MAX_BODY_BYTES: usize = 32 * 1024 * 1024; // 32 MiB for large Claude Code 
 const MAX_TAPPED_RESPONSE_BYTES: usize = 2 * 1024 * 1024; // fallback JSON parse only; bounded
 const MAX_RETAINED_TEXT_BYTES: usize = 256 * 1024; // retained text cap per turn
 const MAX_LINE_BUFFER_BYTES: usize = 4 * 1024 * 1024; // bounded line buffer (partial lines)
-const MAX_SNAPSHOT_HELD_BYTES: usize = 8 * 1024 * 1024; // cap on the response body held back for pre-capture
+// Cap on the response body held back for pre-capture.
+const MAX_SNAPSHOT_HELD_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
 pub struct ProxyConfig {
@@ -529,7 +530,11 @@ fn capture_post_state(state: &Arc<ProxyState>, ids: &[String]) {
             },
             prev_ledger_hash,
         );
-        if let Err(e) = snapshot::append_manifest(&store_root, &state.config.session_id, &manifest) {
+        if let Err(e) = snapshot::append_manifest(
+            &store_root,
+            &state.config.session_id,
+            &manifest,
+        ) {
             eprintln!("\x1b[31m[snapshot] failed to append manifest: {e}\x1b[0m");
             continue;
         }
@@ -707,7 +712,9 @@ async fn handle_proxy_request(
                         if !held.is_empty() {
                             let _ = tx.send(Ok(Bytes::from(std::mem::take(&mut held)))).await;
                         }
-                        eprintln!("\x1b[33m[shiv snapshot] response exceeds the {MAX_SNAPSHOT_HELD_BYTES} byte capture cap — snapshot capture skipped for this turn\x1b[0m");
+                        eprintln!(
+                            "\x1b[33m[shiv snapshot] response exceeds the {MAX_SNAPSHOT_HELD_BYTES} byte capture cap — snapshot capture skipped for this turn\x1b[0m"
+                        );
                         if tx.send(Ok(chunk)).await.is_err() {
                             parser.stream_complete = false; // client disconnected
                             break;
