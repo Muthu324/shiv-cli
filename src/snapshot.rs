@@ -868,28 +868,24 @@ pub fn verify_manifests(records: &[TurnManifest]) -> Result<()> {
 #[derive(Debug, Clone)]
 pub struct RollbackOutcome {
     pub target_turn_id: u64,
-    pub session_id: String,
     pub turns_reverted: u32,
     pub files_restored: u32,
     pub files_deleted: u32,
     pub warnings: Vec<String>,
     pub side_effect_note: Option<String>,
-    pub dry_run: bool,
     /// Human-readable plan (dry-run) — one line per file operation.
     pub actions: Vec<String>,
 }
 
 impl RollbackOutcome {
-    fn new(session_id: &str, target_turn_id: u64, dry_run: bool) -> Self {
+    fn new(target_turn_id: u64) -> Self {
         Self {
             target_turn_id,
-            session_id: session_id.to_string(),
             turns_reverted: 0,
             files_restored: 0,
             files_deleted: 0,
             warnings: Vec::new(),
             side_effect_note: None,
-            dry_run,
             actions: Vec::new(),
         }
     }
@@ -920,7 +916,7 @@ pub fn rollback_session_turns(
     targets.sort_by_key(|m| m.turn_id);
     targets.reverse(); // latest first
 
-    let mut outcome = RollbackOutcome::new(session_id, target_turn_id, dry_run);
+    let mut outcome = RollbackOutcome::new(target_turn_id);
     let mut side_effect_tools: Vec<String> = Vec::new();
 
     for m in &targets {
@@ -1090,12 +1086,12 @@ pub fn render_diff(file_label: &str, old: Option<&[u8]>, new: Option<&[u8]>) -> 
     let old_binary = old.map(|b| b.contains(&0)).unwrap_or(false);
     let new_binary = new.map(|b| b.contains(&0)).unwrap_or(false);
     if old_binary || new_binary {
-        return format!("  (binary file — skipped text diff)\n");
+        return "  (binary file — skipped text diff)\n".to_string();
     }
     let a: Vec<&str> = old_text.lines().collect();
     let b: Vec<&str> = new_text.lines().collect();
     if a == b {
-        return format!("  (no content change)\n");
+        return "  (no content change)\n".to_string();
     }
     let mut prefix = 0usize;
     while prefix < a.len() && prefix < b.len() && a[prefix] == b[prefix] {

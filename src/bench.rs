@@ -17,8 +17,10 @@ use std::path::{Path, PathBuf};
 pub struct BenchReport {
     pub input_path: PathBuf,
     pub input_kind: String,
+    /// Extracted text before compression. Kept for programmatic consumers
+    /// (e.g. tests) — the renderer derives everything else from `stats`.
+    #[allow(dead_code)]
     pub original_text: String,
-    pub compressed_text: String,
     pub stats: CompressionStats,
     pub model: String,
     pub pricing: PricingTable,
@@ -29,8 +31,6 @@ pub struct BenchReport {
     pub warnings: Vec<String>,
     /// True when the extracted text was empty.
     pub empty: bool,
-    /// True when no text could be extracted, and the raw file was treated as text.
-    pub raw_fallback: bool,
 }
 
 /// Infer the input kind from the file contents.
@@ -220,7 +220,7 @@ pub fn run_bench(
         None => PricingTable::builtin(),
     };
 
-    let (compressed, stats) = compress_text(&text);
+    let (_compressed, stats) = compress_text(&text);
     let before_usd = estimate_cost_usd_detailed(&pricing, &model, stats.original_tokens, 0, 0, 0);
     let after_usd = estimate_cost_usd_detailed(&pricing, &model, stats.compressed_tokens, 0, 0, 0);
 
@@ -236,7 +236,6 @@ pub fn run_bench(
         input_path: input.to_path_buf(),
         input_kind: kind.to_string(),
         original_text: text,
-        compressed_text: compressed,
         stats,
         model,
         pricing,
@@ -245,7 +244,6 @@ pub fn run_bench(
         model_source,
         warnings,
         empty,
-        raw_fallback,
     })
 }
 

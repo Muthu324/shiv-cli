@@ -256,6 +256,7 @@ fn parse_openai_usage(u: &Value) -> (u64, u64, u64, u64) {
 
 /// Parses token usage and assistant text from either SSE streams (Anthropic / OpenAI)
 /// or standard non-streaming JSON responses.
+#[cfg(test)]
 pub fn parse_upstream_response(raw: &[u8]) -> ParsedUpstreamResponse {
     let mut p = ParsedUpstreamResponse::new();
     let text = String::from_utf8_lossy(raw).into_owned();
@@ -605,7 +606,7 @@ async fn handle_proxy_request(
     // Post-state capture: tool results in this request mean the tool calls
     // from the previous response have executed. Record how files changed.
     if state.config.snapshot && is_llm_turn {
-        if let Some(json) = serde_json::from_slice::<Value>(&forward_body).ok() {
+        if let Ok(json) = serde_json::from_slice::<Value>(&forward_body) {
             let mut ids = collect_tool_result_ids(&json);
             ids.sort_unstable();
             ids.dedup();

@@ -522,7 +522,7 @@ fn snapshot_list(limit: usize, session: Option<String>) -> Result<()> {
         );
         return Ok(());
     }
-    entries.sort_by(|(_, a), (_, b)| b.timestamp_ms.cmp(&a.timestamp_ms));
+    entries.sort_by_key(|(_, a)| std::cmp::Reverse(a.timestamp_ms));
     println!(
         "{:>6}  {:<12}  {:>9}  {:<14}  {:>8}  {:>8}  {:<10}",
         "turn", "session", "when(ms)", "tool", "+ ~ -", "warnings", "hash"
@@ -549,7 +549,7 @@ fn snapshot_list(limit: usize, session: Option<String>) -> Result<()> {
 fn snapshot_diff(turn_id: u64, session: Option<String>) -> Result<()> {
     let root = snapshot::store_root();
     let (sid, m) = find_manifest(&root, turn_id, session.as_deref())?;
-    snapshot::verify_manifests(&[m.clone()])?;
+    snapshot::verify_manifests(std::slice::from_ref(&m))?;
 
     println!("▎ turn #{} · session {}", m.turn_id, sid);
     println!("  tool: {} · args: {}", m.tool_name, m.tool_args_hash);

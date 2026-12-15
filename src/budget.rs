@@ -17,12 +17,6 @@ pub struct TurnUsage {
     pub output_tokens: u64,
 }
 
-impl TurnUsage {
-    pub fn total_input(&self) -> u64 {
-        self.input_tokens + self.cache_read_tokens + self.cache_creation_tokens
-    }
-}
-
 /// Tracks single-session tokens, bloat savings, and soft USD spend alerts.
 #[derive(Debug, Clone)]
 pub struct SpendTracker {

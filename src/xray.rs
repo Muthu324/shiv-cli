@@ -142,7 +142,7 @@ pub fn discover_sessions_for(
     found.sort_by_key(|(_, p)| {
         fs::metadata(p)
             .and_then(|m| m.modified())
-            .map(|t| std::cmp::Reverse(t))
+            .map(std::cmp::Reverse)
             .unwrap_or(std::cmp::Reverse(std::time::SystemTime::UNIX_EPOCH))
     });
     found

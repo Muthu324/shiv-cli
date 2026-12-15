@@ -252,32 +252,6 @@ pub struct LogRecordInput<'a> {
     pub usage_source: &'a str,
 }
 
-impl<'a> LogRecordInput<'a> {
-    pub fn new(
-        provider: &'a str,
-        endpoint: &'a str,
-        model: &'a str,
-        prompt: &'a str,
-        response: &'a str,
-    ) -> Self {
-        Self {
-            provider,
-            endpoint,
-            model,
-            prompt,
-            response,
-            input_tokens: 0,
-            cache_read_tokens: 0,
-            cache_creation_tokens: 0,
-            output_tokens: 0,
-            bloat_tokens: 0,
-            saved_tokens: 0,
-            estimated_usd: 0.0,
-            usage_source: "unknown",
-        }
-    }
-}
-
 /// Append-only local JSONL logger with SHA-256 hash chaining per turn.
 #[derive(Debug)]
 pub struct SessionLogger {
@@ -535,7 +509,7 @@ mod tests {
         assert_eq!(entry.prompt_sha256.len(), 64);
         assert!(entry.prompt.is_none());
         assert!(entry.response.is_none());
-        assert_eq!(entry.content_saved, false);
+        assert!(!entry.content_saved);
 
         let summary = verify_log_file(&path).unwrap();
         assert_eq!(summary.entries, 1);
