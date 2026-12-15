@@ -287,8 +287,9 @@ pub fn analyze_session_file(source: &str, path: &Path) -> Result<SessionReport> 
     let mut seen_large_hashes: HashSet<String> = HashSet::new();
 
     // Check if the whole file is a single JSON object (e.g. Cursor chatSession JSON)
+    // A file with newlines is JSONL, even if it has only one line after trimming
     let trimmed = raw.trim();
-    if trimmed.starts_with('{') && trimmed.ends_with('}') && !trimmed.contains("\n{") {
+    if trimmed.starts_with('{') && trimmed.ends_with('}') && !raw.contains('\n') {
         if let Ok(doc) = serde_json::from_str::<Value>(trimmed) {
             if let Some(reqs) = doc.get("requests").and_then(Value::as_array) {
                 for req in reqs {

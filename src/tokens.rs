@@ -32,7 +32,7 @@ pub fn count_tokens(text: &str) -> u64 {
 
 /// Human-readable label describing the estimator (used in UI output).
 pub const TOKEN_ESTIMATOR_LABEL: &str =
-    "cl100k_base approximation (not provider-exact)";
+    "cl100k_base approximate (not provider-exact)";
 
 /// Version tag for the built-in pricing table shipped with this binary.
 /// Bump whenever any number in the table changes.
