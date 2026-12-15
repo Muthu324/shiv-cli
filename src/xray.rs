@@ -620,7 +620,7 @@ mod tests {
         let claude_str = claude.to_string_lossy().replace('\\', "/");
         assert!(
             claude_str.contains(".claude") && claude_str.ends_with("projects"),
-            "got: {claude}"
+            "got: {claude_str}"
         );
 
         // Cursor IDE storage under %APPDATA%\Cursor\User\...

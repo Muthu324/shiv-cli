@@ -13,6 +13,7 @@ use serde_json::Value;
 use std::path::{Path, PathBuf};
 
 /// The benchmark result, fully printable and reproducible.
+#[derive(Debug)]
 pub struct BenchReport {
     pub input_path: PathBuf,
     pub input_kind: String,
@@ -230,6 +231,7 @@ pub fn run_bench(
         );
     }
 
+    let empty = stats.original_chars == 0;
     Ok(BenchReport {
         input_path: input.to_path_buf(),
         input_kind: kind.to_string(),
@@ -242,7 +244,7 @@ pub fn run_bench(
         after_usd,
         model_source,
         warnings,
-        empty: stats.original_chars == 0,
+        empty,
         raw_fallback,
     })
 }

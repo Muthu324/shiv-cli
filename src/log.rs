@@ -279,6 +279,7 @@ impl<'a> LogRecordInput<'a> {
 }
 
 /// Append-only local JSONL logger with SHA-256 hash chaining per turn.
+#[derive(Debug)]
 pub struct SessionLogger {
     path: PathBuf,
     next_index: u64,
