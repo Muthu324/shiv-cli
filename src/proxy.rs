@@ -273,12 +273,16 @@ pub fn parse_upstream_response(raw: &[u8]) -> ParsedUpstreamResponse {
 /// Used before storing the endpoint or printing it — never trust a raw query string.
 fn is_sensitive_param(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
-    // Split on common delimiters and check if any component is sensitive
-    let sensitive = [
+    // Explicit exclusion for common non-sensitive params that contain sensitive substrings
+    if n == "max_tokens" {
+        return false;
+    }
+    [
         "key", "token", "secret", "password", "passwd", "pwd", "auth", "credential", "signature",
         "sig", "session", "cookie", "private", "bearer", "access",
-    ];
-    n.split(['_', '-']).any(|comp| sensitive.contains(comp))
+    ]
+    .iter()
+    .any(|k| n.contains(k))
 }
 
 /// Sanitize an HTTP request target for local logging/printing: strips URL

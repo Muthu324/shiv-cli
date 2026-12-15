@@ -1273,16 +1273,7 @@ mod tests {
 
     #[test]
     fn extract_tool_use_blocks_from_streaming_sse() {
-        let sse = b"event: content_block_start
-data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_1\",\"name\":\"Write\"}}
-
-event: content_block_delta
-data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"file_path\\\":\\\"/a\\\"}\"}}
-
-event: content_block_stop
-data: {\"type\":\"content_block_stop\",\"index\":0}
-
-";
+        let sse = b"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_1\",\"name\":\"Write\"}}\n\nevent: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"file_path\\\":\\\"/a\\\"}\"}}\n\nevent: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n";
         let blocks = extract_tool_uses(sse);
         assert_eq!(blocks.len(), 1);
         assert_eq!(blocks[0].name, "Write");
