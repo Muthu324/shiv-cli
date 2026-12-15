@@ -274,12 +274,11 @@ pub fn parse_upstream_response(raw: &[u8]) -> ParsedUpstreamResponse {
 fn is_sensitive_param(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
     // Split on common delimiters and check if any component is sensitive
-    let components: Vec<&str> = n.split(|c| c == '_' || c == '-').collect();
     let sensitive = [
         "key", "token", "secret", "password", "passwd", "pwd", "auth", "credential", "signature",
         "sig", "session", "cookie", "private", "bearer", "access",
     ];
-    components.iter().any(|comp| sensitive.contains(comp))
+    n.split(['_', '-']).any(|comp| sensitive.contains(comp))
 }
 
 /// Sanitize an HTTP request target for local logging/printing: strips URL
