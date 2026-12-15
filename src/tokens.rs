@@ -31,8 +31,7 @@ pub fn count_tokens(text: &str) -> u64 {
 }
 
 /// Human-readable label describing the estimator (used in UI output).
-pub const TOKEN_ESTIMATOR_LABEL: &str =
-    "cl100k_base approximation (not provider-exact)";
+pub const TOKEN_ESTIMATOR_LABEL: &str = "cl100k_base approximate (not provider-exact)";
 
 /// Version tag for the built-in pricing table shipped with this binary.
 /// Bump whenever any number in the table changes.
@@ -251,7 +250,14 @@ pub fn estimate_cost_usd_detailed(
 
 /// Estimated cost in USD for one turn (no cache breakdown) using the built-in table.
 pub fn estimate_cost_usd(model: &str, input_tokens: u64, output_tokens: u64) -> f64 {
-    estimate_cost_usd_detailed(&PricingTable::builtin(), model, input_tokens, 0, 0, output_tokens)
+    estimate_cost_usd_detailed(
+        &PricingTable::builtin(),
+        model,
+        input_tokens,
+        0,
+        0,
+        output_tokens,
+    )
 }
 
 #[cfg(test)]

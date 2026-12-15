@@ -12,6 +12,7 @@
 - **Opt-in content logging:** Pass `--log-content` to also store prompt/response content locally (redacted by default, see below). Anyone with read access to the log file can read that content — treat the log as sensitive.
 - **Endpoint sanitization:** Query parameter values whose names look like credentials (`...key`, `token`, `secret`, `password`, `auth`, ...) are redacted before logging or printing, and URL userinfo is stripped. Authorization headers are **never** recorded.
 - **File permissions:** Log files are created with owner-only permissions (`0o600`) on Unix. Permissions of pre-existing files are not tightened.
+- **Snapshot storage (opt-in `--snapshot`):** Content-addressed blobs of snapshotted files live under `~/.shiv-cli/objects/` (owner-only `0o600`), and turn manifests under `~/.shiv-cli/snapshots/<session_id>/manifests.jsonl` (`0o600`). Files over the size cap (default 10 MiB, `shiv.toml`) and secret-like names (`.env`, `*.pem`, `*.key`, …) are never stored — the manifest records a warning instead. Blobs are never transmitted.
 - **Logs are local:** session logs live in `~/.shiv-cli/sessions/` (override with `SHIV_CLI_HOME`). They are never transmitted.
 
 ## 3. Secret redaction — scope and limitations
@@ -39,6 +40,7 @@
 
 ## 8. Supply chain
 - `shiv-cli` is written in Rust (`#![forbid(unsafe_code)]`). Dependency license/advisory checks run in CI (see `.github/workflows/ci.yml`).
+- **Prebuilt binaries & installers:** The `install.sh` / `install.ps1` one-liners fetch prebuilt binaries only from this repository's own GitHub Releases assets. They verify the SHA-256 checksums from the release's `shiv-cli-checksums.txt` before executing anything and fail closed on any mismatch. Nothing is downloaded from any external host, nothing runs outside the user's local machine, and no auto-update or packaged-installer pipeline exists.
 
 ## Reporting a Vulnerability
 If you discover a security vulnerability in `shiv-cli`, please do **not** open a public GitHub issue.

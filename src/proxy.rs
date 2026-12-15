@@ -1,7 +1,8 @@
 use crate::budget::{SpendTracker, TurnUsage};
 use crate::compress::compress_api_payload;
 use crate::log::{LogRecordInput, LoggerOptions, SessionLogger};
-use crate::tokens::{count_tokens, PricingTable, TOKEN_ESTIMATOR_LABEL};
+use crate::snapshot::{self, PendingTurn};
+use crate::tokens::{PricingTable, TOKEN_ESTIMATOR_LABEL, count_tokens};
 use crate::xray::analyze_request_bloat;
 use anyhow::Result;
 use axum::{
@@ -23,6 +24,8 @@ const MAX_BODY_BYTES: usize = 32 * 1024 * 1024; // 32 MiB for large Claude Code 
 const MAX_TAPPED_RESPONSE_BYTES: usize = 2 * 1024 * 1024; // fallback JSON parse only; bounded
 const MAX_RETAINED_TEXT_BYTES: usize = 256 * 1024; // retained text cap per turn
 const MAX_LINE_BUFFER_BYTES: usize = 4 * 1024 * 1024; // bounded line buffer (partial lines)
+// Cap on the response body held back for pre-capture.
+const MAX_SNAPSHOT_HELD_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Debug, Clone)]
 pub struct ProxyConfig {
@@ -40,6 +43,14 @@ pub struct ProxyConfig {
     pub log_path: PathBuf,
     /// Resolved pricing table used for spend estimates.
     pub pricing: PricingTable,
+    /// Workspace snapshotted by `--snapshot` (absolute).
+    pub workspace: PathBuf,
+    /// Short session id for snapshot storage (matches the session log id).
+    pub session_id: String,
+    /// Enable content-addressed file snapshots (opt-in via `--snapshot`).
+    pub snapshot: bool,
+    /// Per-file size cap for snapshotting (from shiv.toml).
+    pub snapshot_max_bytes: u64,
 }
 
 struct ProxyState {
@@ -47,6 +58,10 @@ struct ProxyState {
     client: reqwest::Client,
     tracker: Mutex<SpendTracker>,
     logger: Mutex<SessionLogger>,
+    /// Tool uses captured for the current/previous response, awaiting their tool_result.
+    pending_turns: Mutex<Vec<PendingTurn>>,
+    /// Monotonic turn counter for the current session (starts at 0).
+    next_turn_id: Mutex<u64>,
 }
 
 /// A single response parser shared by the streaming path and the non-streaming fallback.
@@ -117,7 +132,10 @@ impl ParsedUpstreamResponse {
         // Anthropic message_start: usage on the message object.
         if let Some(u) = v.pointer("/message/usage") {
             let in_t = u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
-            let cr = u.get("cache_read_input_tokens").and_then(Value::as_u64).unwrap_or(0);
+            let cr = u
+                .get("cache_read_input_tokens")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
             let cc = u
                 .get("cache_creation_input_tokens")
                 .and_then(Value::as_u64)
@@ -133,7 +151,10 @@ impl ParsedUpstreamResponse {
         if let Some(u) = v.get("usage") {
             let out_t = u.get("output_tokens").and_then(Value::as_u64).unwrap_or(0);
             let prompt_t = u.get("prompt_tokens").and_then(Value::as_u64).unwrap_or(0);
-            let completion_t = u.get("completion_tokens").and_then(Value::as_u64).unwrap_or(0);
+            let completion_t = u
+                .get("completion_tokens")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
             let in_t = u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
             if in_t > 0 {
                 self.input_tokens = in_t;
@@ -161,7 +182,10 @@ impl ParsedUpstreamResponse {
         if let Some(d) = v.pointer("/delta/text").and_then(Value::as_str) {
             self.push_text(d);
         }
-        if let Some(d) = v.pointer("/choices/0/delta/content").and_then(Value::as_str) {
+        if let Some(d) = v
+            .pointer("/choices/0/delta/content")
+            .and_then(Value::as_str)
+        {
             self.push_text(d);
         }
     }
@@ -175,14 +199,20 @@ impl ParsedUpstreamResponse {
         };
         if let Some(u) = v.get("usage") {
             let in_t = u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
-            let cr = u.get("cache_read_input_tokens").and_then(Value::as_u64).unwrap_or(0);
+            let cr = u
+                .get("cache_read_input_tokens")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
             let cc = u
                 .get("cache_creation_input_tokens")
                 .and_then(Value::as_u64)
                 .unwrap_or(0);
             let out_t = u.get("output_tokens").and_then(Value::as_u64).unwrap_or(0);
             let prompt_t = u.get("prompt_tokens").and_then(Value::as_u64).unwrap_or(0);
-            let completion_t = u.get("completion_tokens").and_then(Value::as_u64).unwrap_or(0);
+            let completion_t = u
+                .get("completion_tokens")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
             if in_t + cr + cc > 0 {
                 self.input_tokens = in_t;
                 self.cache_read_tokens = cr;
@@ -218,7 +248,10 @@ impl ParsedUpstreamResponse {
         }
         // OpenAI choices
         if self.text.is_empty() {
-            if let Some(t) = v.pointer("/choices/0/message/content").and_then(Value::as_str) {
+            if let Some(t) = v
+                .pointer("/choices/0/message/content")
+                .and_then(Value::as_str)
+            {
                 self.push_text(t);
             }
         }
@@ -230,7 +263,10 @@ impl ParsedUpstreamResponse {
 /// (non-cached input, cache read, cache creation, output).
 fn parse_openai_usage(u: &Value) -> (u64, u64, u64, u64) {
     let prompt_t = u.get("prompt_tokens").and_then(Value::as_u64).unwrap_or(0);
-    let completion_t = u.get("completion_tokens").and_then(Value::as_u64).unwrap_or(0);
+    let completion_t = u
+        .get("completion_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
     let cached = u
         .pointer("/prompt_tokens_details/cached_tokens")
         .and_then(Value::as_u64)
@@ -241,6 +277,7 @@ fn parse_openai_usage(u: &Value) -> (u64, u64, u64, u64) {
 
 /// Parses token usage and assistant text from either SSE streams (Anthropic / OpenAI)
 /// or standard non-streaming JSON responses.
+#[cfg(test)]
 pub fn parse_upstream_response(raw: &[u8]) -> ParsedUpstreamResponse {
     let mut p = ParsedUpstreamResponse::new();
     let text = String::from_utf8_lossy(raw).into_owned();
@@ -257,9 +294,26 @@ pub fn parse_upstream_response(raw: &[u8]) -> ParsedUpstreamResponse {
 /// Used before storing the endpoint or printing it — never trust a raw query string.
 fn is_sensitive_param(name: &str) -> bool {
     let n = name.to_ascii_lowercase();
+    // Explicit exclusion for common non-sensitive params that contain sensitive substrings
+    if n == "max_tokens" {
+        return false;
+    }
     [
-        "key", "token", "secret", "password", "passwd", "pwd", "auth", "credential", "signature",
-        "sig", "session", "cookie", "private", "bearer", "access",
+        "key",
+        "token",
+        "secret",
+        "password",
+        "passwd",
+        "pwd",
+        "auth",
+        "credential",
+        "signature",
+        "sig",
+        "session",
+        "cookie",
+        "private",
+        "bearer",
+        "access",
     ]
     .iter()
     .any(|k| n.contains(k))
@@ -331,6 +385,8 @@ pub async fn run_proxy(config: ProxyConfig) -> Result<()> {
         client,
         tracker: Mutex::new(tracker),
         logger: Mutex::new(logger),
+        pending_turns: Mutex::new(Vec::new()),
+        next_turn_id: Mutex::new(0),
     });
 
     let app = Router::new()
@@ -341,7 +397,7 @@ pub async fn run_proxy(config: ProxyConfig) -> Result<()> {
     let addr = SocketAddr::from(([127, 0, 0, 1], config.port));
     let listener = tokio::net::TcpListener::bind(addr).await?;
 
-    println!("\x1b[1;33m</> SHIV-CLI v1.1 · LOCAL X-RAY & OPTIONAL COMPRESSION PROXY\x1b[0m");
+    println!("\x1b[1;33m</> SHIV-CLI v2.0 · LOCAL X-RAY & OPTIONAL COMPRESSION PROXY\x1b[0m");
     println!("  Listening   : http://{addr}  (loopback-only)");
     println!("  Upstream    : {}", config.upstream);
     println!(
@@ -362,7 +418,11 @@ pub async fn run_proxy(config: ProxyConfig) -> Result<()> {
     );
     println!(
         "  Redaction   : {}",
-        if config.redact_logs { "ON" } else { "OFF (known secrets may be stored)" }
+        if config.redact_logs {
+            "ON"
+        } else {
+            "OFF (known secrets may be stored)"
+        }
     );
     println!("  Pricing     : {}", config.pricing.label());
     println!("  Token est   : {TOKEN_ESTIMATOR_LABEL}");
@@ -372,6 +432,13 @@ pub async fn run_proxy(config: ProxyConfig) -> Result<()> {
         config.warn_ratio * 100.0
     );
     println!("  SHA-256 Log : {}", active_log_path.display());
+    if config.snapshot {
+        println!(
+            "  Snapshot   : ON (--snapshot; store in {}; session snapshots/{}/)",
+            snapshot::store_root().join("objects").display(),
+            config.session_id
+        );
+    }
     println!();
     println!("  Point Claude Code : ANTHROPIC_BASE_URL=http://{addr} claude");
     println!("  Point OpenAI/CLI  : OPENAI_BASE_URL=http://{addr}/v1");
@@ -421,6 +488,104 @@ fn extract_latest_prompt(payload: &Value) -> String {
     String::new()
 }
 
+/// Tool result ids referenced by the request: handles both Anthropic
+/// (content blocks of type `tool_result` with `tool_use_id`) and OpenAI
+/// (`role: "tool"` messages with `tool_call_id`) shapes.
+fn collect_tool_result_ids(json: &Value) -> Vec<String> {
+    let mut ids = Vec::new();
+    let Some(msgs) = json.get("messages").and_then(|m| m.as_array()) else {
+        return ids;
+    };
+    for msg in msgs {
+        if msg.get("role").and_then(|r| r.as_str()) == Some("tool") {
+            if let Some(id) = msg.get("tool_call_id").and_then(|i| i.as_str()) {
+                ids.push(id.to_string());
+            }
+        }
+        if let Some(arr) = msg.get("content").and_then(|c| c.as_array()) {
+            for b in arr {
+                if b.get("type").and_then(|t| t.as_str()) == Some("tool_result") {
+                    if let Some(id) = b.get("tool_use_id").and_then(|i| i.as_str()) {
+                        ids.push(id.to_string());
+                    }
+                }
+            }
+        }
+    }
+    ids
+}
+
+/// Re-hash the files touched by pending tool calls and append a hash-chained
+/// manifest to the session's manifests.jsonl. Best-effort: errors are reported
+/// and never block forwarding.
+fn capture_post_state(state: &Arc<ProxyState>, ids: &[String]) {
+    let store_root = snapshot::store_root();
+    let workspace = state.config.workspace.clone();
+    let max = state.config.snapshot_max_bytes;
+
+    let matched: Vec<PendingTurn> = {
+        let mut pending = state.pending_turns.lock().expect("pending turns mutex");
+        let mut keep = Vec::new();
+        let mut matched = Vec::new();
+        for p in pending.drain(..) {
+            if ids.iter().any(|id| id == &p.tool_use_id) {
+                matched.push(p);
+            } else {
+                keep.push(p);
+            }
+        }
+        *pending = keep;
+        matched
+    };
+
+    for pending in matched {
+        let captured = snapshot::capture_paths(
+            &store_root,
+            &workspace,
+            &pending.paths,
+            pending.full_scan,
+            max,
+        );
+        let (pre_changed, post_changed) =
+            snapshot::changed_entries(&pending.pre_state, &captured.state);
+        let prev_ledger_hash = {
+            let logger = state.logger.lock().expect("logger mutex");
+            logger.head_hash()
+        };
+        let manifest = snapshot::finalize_manifest(
+            snapshot::TurnManifest {
+                turn_id: pending.turn_id,
+                session_id: state.config.session_id.clone(),
+                timestamp_ms: pending.timestamp_ms,
+                tool_name: pending.tool_name.clone(),
+                tool_args_hash: pending.tool_args_hash.clone(),
+                full_workspace_scan: pending.full_scan,
+                pre_state: pre_changed,
+                post_state: post_changed,
+                prev_ledger_hash: String::new(), // set by finalize_manifest
+                manifest_hash: String::new(),
+                warnings: pending
+                    .warnings
+                    .iter()
+                    .cloned()
+                    .chain(captured.warnings.iter().cloned())
+                    .collect(),
+            },
+            prev_ledger_hash,
+        );
+        if let Err(e) = snapshot::append_manifest(&store_root, &state.config.session_id, &manifest)
+        {
+            eprintln!("\x1b[31m[snapshot] failed to append manifest: {e}\x1b[0m");
+            continue;
+        }
+        let (added, modified, deleted) = manifest.change_counts();
+        println!(
+            "\x1b[90m[snapshot] turn #{} executed: +{} ~{} -{}\x1b[0m",
+            pending.turn_id, added, modified, deleted
+        );
+    }
+}
+
 async fn handle_proxy_request(
     State(state): State<Arc<ProxyState>>,
     method: Method,
@@ -428,10 +593,7 @@ async fn handle_proxy_request(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let path_and_query = uri
-        .path_and_query()
-        .map(|pq| pq.as_str())
-        .unwrap_or("/");
+    let path_and_query = uri.path_and_query().map(|pq| pq.as_str()).unwrap_or("/");
     // Endpoint for logging/printing: sanitized so credentials never land in logs.
     let sanitized_endpoint = sanitize_endpoint(path_and_query);
     let target_url = format!(
@@ -477,10 +639,23 @@ async fn handle_proxy_request(
         }
     }
 
+    // Post-state capture: tool results in this request mean the tool calls
+    // from the previous response have executed. Record how files changed.
+    if state.config.snapshot && is_llm_turn {
+        if let Ok(json) = serde_json::from_slice::<Value>(&forward_body) {
+            let mut ids = collect_tool_result_ids(&json);
+            ids.sort_unstable();
+            ids.dedup();
+            if !ids.is_empty() {
+                capture_post_state(&state, &ids);
+            }
+        }
+    }
+
     let req_method = match reqwest::Method::from_bytes(method.as_str().as_bytes()) {
         Ok(m) => m,
         Err(e) => {
-            return (StatusCode::BAD_REQUEST, format!("Invalid HTTP method: {e}")).into_response()
+            return (StatusCode::BAD_REQUEST, format!("Invalid HTTP method: {e}")).into_response();
         }
     };
 
@@ -509,8 +684,8 @@ async fn handle_proxy_request(
         }
     };
 
-    let status = StatusCode::from_u16(upstream_resp.status().as_u16())
-        .unwrap_or(StatusCode::BAD_GATEWAY);
+    let status =
+        StatusCode::from_u16(upstream_resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
 
     let mut resp_headers = HeaderMap::new();
     for (name, val) in upstream_resp.headers() {
@@ -535,6 +710,12 @@ async fn handle_proxy_request(
         let mut parser = ParsedUpstreamResponse::new();
         let mut line_buf = String::new();
         let mut tapped: Vec<u8> = Vec::new();
+        // Snapshot gating: hold the whole response while it is parsed so the
+        // pre-capture happens BEFORE any tool-use-bearing response reaches the
+        // agent (and the tool can only execute after that). Only enabled for
+        // LLM turns; everything else streams normally.
+        let mut held: Vec<u8> = Vec::new();
+        let mut held_bail = false; // response exceeded the capture cap — cannot snapshot
 
         while let Some(item) = stream.next().await {
             match item {
@@ -557,6 +738,27 @@ async fn handle_proxy_request(
                         line_buf.clear();
                         parser.process_sse_line(&line);
                     }
+
+                    if state_clone.config.snapshot && is_llm_turn && !held_bail {
+                        if held.len() < MAX_SNAPSHOT_HELD_BYTES {
+                            held.extend_from_slice(&chunk);
+                            continue;
+                        }
+                        // Over the cap — flush what we have and stream the rest.
+                        held_bail = true;
+                        if !held.is_empty() {
+                            let _ = tx.send(Ok(Bytes::from(std::mem::take(&mut held)))).await;
+                        }
+                        eprintln!(
+                            "\x1b[33m[shiv snapshot] response exceeds the {MAX_SNAPSHOT_HELD_BYTES} byte capture cap — snapshot capture skipped for this turn\x1b[0m"
+                        );
+                        if tx.send(Ok(chunk)).await.is_err() {
+                            parser.stream_complete = false; // client disconnected
+                            break;
+                        }
+                        continue;
+                    }
+
                     if tx.send(Ok(chunk)).await.is_err() {
                         parser.stream_complete = false; // client disconnected
                         break;
@@ -564,11 +766,83 @@ async fn handle_proxy_request(
                 }
                 Err(err) => {
                     parser.stream_complete = false;
+                    if !held.is_empty() && !held_bail {
+                        // Nothing left to capture — forward partial body as-is.
+                        let _ = tx.send(Ok(Bytes::from(std::mem::take(&mut held)))).await;
+                    }
                     let _ = tx.send(Err(std::io::Error::other(err.to_string()))).await;
                     break;
                 }
             }
         }
+
+        // End of the upstream stream: if we were holding the response for
+        // capture, do the pre-capture NOW, then deliver the held body. The
+        // agent can only start the tool call once the full tool-use block
+        // arrives — which happens after this point — so pre-capture races
+        // ahead of the tool.
+        if state_clone.config.snapshot && is_llm_turn && !held_bail && !held.is_empty() {
+            let tool_uses = snapshot::extract_tool_uses(&held);
+            if !tool_uses.is_empty() {
+                // Replace any stale pending turns from earlier generations —
+                // only the newest tool uses are relevant to the next request.
+                state_clone
+                    .pending_turns
+                    .lock()
+                    .expect("pending turns mutex")
+                    .clear();
+                let workspace = state_clone.config.workspace.clone();
+                let store_root = snapshot::store_root();
+                for tu in &tool_uses {
+                    let (paths, full_scan) = snapshot::extract_targets(&tu.name, &tu.input);
+                    let captured = snapshot::capture_paths(
+                        &store_root,
+                        &workspace,
+                        &paths,
+                        full_scan,
+                        state_clone.config.snapshot_max_bytes,
+                    );
+                    let turn_id = {
+                        let mut n = state_clone.next_turn_id.lock().expect("turn counter mutex");
+                        *n += 1;
+                        *n
+                    };
+                    let tool_args_hash = snapshot::sha256_hex(
+                        serde_json::to_string(&tu.input)
+                            .unwrap_or_else(|_| "{}".to_string())
+                            .as_bytes(),
+                    );
+                    let warnings_count = captured.warnings.len();
+                    state_clone
+                        .pending_turns
+                        .lock()
+                        .expect("pending turns mutex")
+                        .push(PendingTurn {
+                            turn_id,
+                            tool_use_id: tu.id.clone(),
+                            tool_name: tu.name.clone(),
+                            tool_args_hash,
+                            timestamp_ms: snapshot::now_ms(),
+                            paths,
+                            full_scan,
+                            pre_state: captured.state,
+                            warnings: captured.warnings,
+                        });
+                    println!(
+                        "\x1b[90m[snapshot] turn #{turn_id} pre-captured ({} {}, {} warnings)\x1b[0m",
+                        tu.name,
+                        if full_scan {
+                            "workspace scan"
+                        } else {
+                            "explicit paths"
+                        },
+                        warnings_count
+                    );
+                }
+            }
+            let _ = tx.send(Ok(Bytes::from(held))).await;
+        }
+
         if !line_buf.trim().is_empty() {
             parser.process_sse_line(line_buf.trim_end());
         }
@@ -584,9 +858,8 @@ async fn handle_proxy_request(
 
         if is_llm_turn {
             let parsed = parser;
-            let total_input = parsed.input_tokens
-                + parsed.cache_read_tokens
-                + parsed.cache_creation_tokens;
+            let total_input =
+                parsed.input_tokens + parsed.cache_read_tokens + parsed.cache_creation_tokens;
             let usage_source = if !parsed.stream_complete || parsed.retained_truncated {
                 "partial"
             } else if parsed.input_seen && parsed.output_seen {
@@ -735,9 +1008,8 @@ data: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":272}}\n\n";
 
     #[test]
     fn sanitize_endpoint_redacts_credentials_and_userinfo() {
-        let out = sanitize_endpoint(
-            "/v1/messages?api_key=sk-secret123&token=bearertok&max_tokens=1000",
-        );
+        let out =
+            sanitize_endpoint("/v1/messages?api_key=sk-secret123&token=bearertok&max_tokens=1000");
         assert!(!out.contains("sk-secret123"));
         assert!(!out.contains("bearertok"));
         assert!(out.contains("max_tokens=1000"));

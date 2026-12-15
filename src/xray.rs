@@ -79,13 +79,28 @@ fn session_source_paths(
     out.push(("claude-code", claude_base.join("projects"), 4, &["jsonl"]));
 
     // 2. Cursor CLI transcripts (`~/.cursor/projects/**` — includes agent-transcripts)
-    out.push(("cursor", home.join(".cursor").join("projects"), 6, &["jsonl", "json"]));
+    out.push((
+        "cursor",
+        home.join(".cursor").join("projects"),
+        6,
+        &["jsonl", "json"],
+    ));
 
     // 2b. Cursor IDE storage (JSONL under workspace/global storage; SQLite is not parsed)
     if let Some(appdata) = env("APPDATA").filter(|s| !s.trim().is_empty()) {
         let cursor_user = PathBuf::from(appdata).join("Cursor").join("User");
-        out.push(("cursor", cursor_user.join("workspaceStorage"), 4, &["jsonl", "json"]));
-        out.push(("cursor", cursor_user.join("globalStorage"), 2, &["jsonl", "json"]));
+        out.push((
+            "cursor",
+            cursor_user.join("workspaceStorage"),
+            4,
+            &["jsonl", "json"],
+        ));
+        out.push((
+            "cursor",
+            cursor_user.join("globalStorage"),
+            2,
+            &["jsonl", "json"],
+        ));
     }
     out.push((
         "cursor",
@@ -104,7 +119,10 @@ fn session_source_paths(
         .unwrap_or_else(|| home.join(".config"));
     out.push((
         "cursor",
-        cursor_linux_base.join("Cursor").join("User").join("workspaceStorage"),
+        cursor_linux_base
+            .join("Cursor")
+            .join("User")
+            .join("workspaceStorage"),
         5,
         &["jsonl", "json"],
     ));
@@ -142,7 +160,7 @@ pub fn discover_sessions_for(
     found.sort_by_key(|(_, p)| {
         fs::metadata(p)
             .and_then(|m| m.modified())
-            .map(|t| std::cmp::Reverse(t))
+            .map(std::cmp::Reverse)
             .unwrap_or(std::cmp::Reverse(std::time::SystemTime::UNIX_EPOCH))
     });
     found
@@ -287,8 +305,9 @@ pub fn analyze_session_file(source: &str, path: &Path) -> Result<SessionReport> 
     let mut seen_large_hashes: HashSet<String> = HashSet::new();
 
     // Check if the whole file is a single JSON object (e.g. Cursor chatSession JSON)
+    // A file with newlines is JSONL, even if it has only one line after trimming
     let trimmed = raw.trim();
-    if trimmed.starts_with('{') && trimmed.ends_with('}') && !trimmed.contains("\n{") {
+    if trimmed.starts_with('{') && trimmed.ends_with('}') && !raw.contains('\n') {
         if let Ok(doc) = serde_json::from_str::<Value>(trimmed) {
             if let Some(reqs) = doc.get("requests").and_then(Value::as_array) {
                 for req in reqs {
@@ -359,9 +378,8 @@ pub fn analyze_session_file(source: &str, path: &Path) -> Result<SessionReport> 
                 if model.is_empty() {
                     model = entry.model.clone();
                 }
-                reported_in += entry.input_tokens
-                    + entry.cache_read_tokens
-                    + entry.cache_creation_tokens;
+                reported_in +=
+                    entry.input_tokens + entry.cache_read_tokens + entry.cache_creation_tokens;
                 reported_out += entry.output_tokens;
                 bloat.noise_and_ansi_tokens += entry.bloat_tokens;
                 compressible_tokens += entry.saved_tokens;
@@ -385,7 +403,10 @@ pub fn analyze_session_file(source: &str, path: &Path) -> Result<SessionReport> 
             }
 
             if let Some(usage) = msg_obj.get("usage").or_else(|| obj.get("usage")) {
-                let in_t = usage.get("input_tokens").and_then(Value::as_u64).unwrap_or(0)
+                let in_t = usage
+                    .get("input_tokens")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0)
                     + usage
                         .get("cache_read_input_tokens")
                         .and_then(Value::as_u64)
@@ -394,8 +415,14 @@ pub fn analyze_session_file(source: &str, path: &Path) -> Result<SessionReport> 
                         .get("cache_creation_input_tokens")
                         .and_then(Value::as_u64)
                         .unwrap_or(0)
-                    + usage.get("prompt_tokens").and_then(Value::as_u64).unwrap_or(0);
-                let out_t = usage.get("output_tokens").and_then(Value::as_u64).unwrap_or(0)
+                    + usage
+                        .get("prompt_tokens")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0);
+                let out_t = usage
+                    .get("output_tokens")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0)
                     + usage
                         .get("completion_tokens")
                         .and_then(Value::as_u64)
@@ -442,8 +469,16 @@ pub fn analyze_session_file(source: &str, path: &Path) -> Result<SessionReport> 
     }
 
     let usage_is_estimate = reported_in == 0 && reported_out == 0;
-    let input_tokens = if reported_in > 0 { reported_in } else { estimated_in };
-    let output_tokens = if reported_out > 0 { reported_out } else { estimated_out };
+    let input_tokens = if reported_in > 0 {
+        reported_in
+    } else {
+        estimated_in
+    };
+    let output_tokens = if reported_out > 0 {
+        reported_out
+    } else {
+        estimated_out
+    };
     let total_tokens = input_tokens + output_tokens;
     let estimated_usd = estimate_cost_usd(&model, input_tokens, output_tokens);
     let capped_compressible = compressible_tokens.min(input_tokens);
@@ -536,7 +571,11 @@ pub fn render_xray_report(reports: &[SessionReport]) -> String {
     ));
     out.push_str(&format!(
         "  Usage source: {}  |  Pricing table: {} (estimate, not invoice)\n",
-        if any_estimate { "mixed (some sessions re-estimated)" } else { "provider (reported usage)" },
+        if any_estimate {
+            "mixed (some sessions re-estimated)"
+        } else {
+            "provider (reported usage)"
+        },
         crate::tokens::PRICING_TABLE_VERSION
     ));
     out.push_str("\nLive proxy pass-through + spend alerts (compression is opt-in):\n");
@@ -604,10 +643,7 @@ mod tests {
     fn windows_source_paths_include_appdata_cursor_locations() {
         let home = PathBuf::from("C:/Users/someone");
         let env: std::collections::HashMap<&'static str, &'static str> =
-            std::collections::HashMap::from([(
-                "APPDATA",
-                "C:/Users/someone/AppData/Roaming",
-            )]);
+            std::collections::HashMap::from([("APPDATA", "C:/Users/someone/AppData/Roaming")]);
         let paths = session_source_paths(&home, &|k| env.get(k).map(|s| s.to_string()));
 
         // Claude Code lives under %USERPROFILE%\.claude\projects on Windows
@@ -620,7 +656,7 @@ mod tests {
         let claude_str = claude.to_string_lossy().replace('\\', "/");
         assert!(
             claude_str.contains(".claude") && claude_str.ends_with("projects"),
-            "got: {claude}"
+            "got: {claude_str}"
         );
 
         // Cursor IDE storage under %APPDATA%\Cursor\User\...
@@ -655,10 +691,7 @@ mod tests {
     fn claude_config_dir_overrides_claude_source() {
         let home = PathBuf::from("/home/someone");
         let env: std::collections::HashMap<&'static str, &'static str> =
-            std::collections::HashMap::from([(
-                "CLAUDE_CONFIG_DIR",
-                "/srv/tenant-a/.claude",
-            )]);
+            std::collections::HashMap::from([("CLAUDE_CONFIG_DIR", "/srv/tenant-a/.claude")]);
         let paths = session_source_paths(&home, &|k| env.get(k).map(|s| s.to_string()));
         let claude = paths
             .iter()
@@ -677,13 +710,19 @@ mod tests {
         let claude_projects = home.join(".claude").join("projects").join("-proj");
         fs::create_dir_all(&claude_projects).unwrap();
         let transcript = claude_projects.join("session.jsonl");
-        fs::write(&transcript, "{\"message\":{\"role\":\"user\",\"content\":\"hi\"}}\n").unwrap();
+        fs::write(
+            &transcript,
+            "{\"message\":{\"role\":\"user\",\"content\":\"hi\"}}\n",
+        )
+        .unwrap();
 
         let env = |_: &str| None;
         let found = discover_sessions_for(&home, &env);
 
         assert!(
-            found.iter().any(|(src, p)| src == "claude-code" && p == &transcript),
+            found
+                .iter()
+                .any(|(src, p)| src == "claude-code" && p == &transcript),
             "got: {found:?}"
         );
 
