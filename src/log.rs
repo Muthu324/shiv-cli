@@ -345,8 +345,16 @@ impl SessionLogger {
             provider: input.provider.to_string(),
             endpoint: input.endpoint.to_string(),
             model: input.model.to_string(),
-            prompt: if self.content { Some(stored_prompt) } else { None },
-            response: if self.content { Some(stored_response) } else { None },
+            prompt: if self.content {
+                Some(stored_prompt)
+            } else {
+                None
+            },
+            response: if self.content {
+                Some(stored_response)
+            } else {
+                None
+            },
             prompt_sha256,
             response_sha256,
             prompt_chars: input.prompt.chars().count() as u64,
@@ -495,11 +503,7 @@ mod tests {
         let dir = temp_dir("meta");
         let path = dir.join("session.jsonl");
 
-        let mut logger = SessionLogger::open(
-            &path,
-            &LoggerOptions::new(false, true),
-        )
-        .unwrap();
+        let mut logger = SessionLogger::open(&path, &LoggerOptions::new(false, true)).unwrap();
         let entry = logger.append(sample_input()).unwrap();
 
         let raw = fs::read_to_string(&path).unwrap();
@@ -522,11 +526,7 @@ mod tests {
         let dir = temp_dir("content");
         let path = dir.join("session.jsonl");
 
-        let mut logger = SessionLogger::open(
-            &path,
-            &LoggerOptions::new(true, true),
-        )
-        .unwrap();
+        let mut logger = SessionLogger::open(&path, &LoggerOptions::new(true, true)).unwrap();
         logger.append(sample_input()).unwrap();
 
         let raw = fs::read_to_string(&path).unwrap();
@@ -543,11 +543,7 @@ mod tests {
         let dir = temp_dir("resume");
         let path = dir.join("session.jsonl");
 
-        let mut logger = SessionLogger::open(
-            &path,
-            &LoggerOptions::new(false, true),
-        )
-        .unwrap();
+        let mut logger = SessionLogger::open(&path, &LoggerOptions::new(false, true)).unwrap();
         logger.append(sample_input()).unwrap();
         let mut second = sample_input();
         second.prompt = "follow up";
@@ -557,11 +553,7 @@ mod tests {
         assert_eq!(e2.index, 1);
 
         // Re-open: must verify and continue the chain, not restart it.
-        let mut logger = SessionLogger::open(
-            &path,
-            &LoggerOptions::new(false, true),
-        )
-        .unwrap();
+        let mut logger = SessionLogger::open(&path, &LoggerOptions::new(false, true)).unwrap();
         let e3 = logger.append(sample_input()).unwrap();
         assert_eq!(e3.index, 2);
 
@@ -576,11 +568,7 @@ mod tests {
         let dir = temp_dir("tamper");
         let path = dir.join("session.jsonl");
 
-        let mut logger = SessionLogger::open(
-            &path,
-            &LoggerOptions::new(false, true),
-        )
-        .unwrap();
+        let mut logger = SessionLogger::open(&path, &LoggerOptions::new(false, true)).unwrap();
         logger.append(sample_input()).unwrap();
         logger.append(sample_input()).unwrap();
 
@@ -593,14 +581,13 @@ mod tests {
         let tampered = lines.join("\n") + "\n";
         fs::write(&path, tampered).unwrap();
 
-        let err = SessionLogger::open(
-            &path,
-            &LoggerOptions::new(false, true),
-        )
-        .unwrap_err();
+        let err = SessionLogger::open(&path, &LoggerOptions::new(false, true)).unwrap_err();
         let msg = err.to_string();
         assert!(msg.contains("not intact"), "got: {msg}");
-        assert!(msg.contains("fresh session") || msg.contains("--log-file"), "got: {msg}");
+        assert!(
+            msg.contains("fresh session") || msg.contains("--log-file"),
+            "got: {msg}"
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -610,11 +597,7 @@ mod tests {
         let dir = temp_dir("delete");
         let path = dir.join("session.jsonl");
 
-        let mut logger = SessionLogger::open(
-            &path,
-            &LoggerOptions::new(false, true),
-        )
-        .unwrap();
+        let mut logger = SessionLogger::open(&path, &LoggerOptions::new(false, true)).unwrap();
         logger.append(sample_input()).unwrap();
         logger.append(sample_input()).unwrap();
         logger.append(sample_input()).unwrap();
@@ -636,11 +619,7 @@ mod tests {
         let dir = temp_dir("reorder");
         let path = dir.join("session.jsonl");
 
-        let mut logger = SessionLogger::open(
-            &path,
-            &LoggerOptions::new(false, true),
-        )
-        .unwrap();
+        let mut logger = SessionLogger::open(&path, &LoggerOptions::new(false, true)).unwrap();
         logger.append(sample_input()).unwrap();
         logger.append(sample_input()).unwrap();
 
@@ -662,11 +641,7 @@ mod tests {
         let dir = temp_dir("truncate");
         let path = dir.join("session.jsonl");
 
-        let mut logger = SessionLogger::open(
-            &path,
-            &LoggerOptions::new(false, true),
-        )
-        .unwrap();
+        let mut logger = SessionLogger::open(&path, &LoggerOptions::new(false, true)).unwrap();
         logger.append(sample_input()).unwrap();
         logger.append(sample_input()).unwrap();
 
@@ -676,7 +651,10 @@ mod tests {
         fs::write(&path, lines.join("\n") + "\n").unwrap();
 
         let err = verify_log_file(&path).unwrap_err().to_string();
-        assert!(err.contains("invalid JSON") || err.contains("entry"), "got: {err}");
+        assert!(
+            err.contains("invalid JSON") || err.contains("entry"),
+            "got: {err}"
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -686,11 +664,7 @@ mod tests {
         let dir = temp_dir("malformed");
         let path = dir.join("session.jsonl");
 
-        let mut logger = SessionLogger::open(
-            &path,
-            &LoggerOptions::new(false, true),
-        )
-        .unwrap();
+        let mut logger = SessionLogger::open(&path, &LoggerOptions::new(false, true)).unwrap();
         logger.append(sample_input()).unwrap();
 
         let mut raw = fs::read_to_string(&path).unwrap();
@@ -700,7 +674,10 @@ mod tests {
         // appending must refuse, not silently skip the bad line
         let err = SessionLogger::open(&path, &LoggerOptions::new(false, true)).unwrap_err();
         let msg = err.to_string();
-        assert!(msg.contains("not intact") || msg.contains("invalid JSON"), "got: {msg}");
+        assert!(
+            msg.contains("not intact") || msg.contains("invalid JSON"),
+            "got: {msg}"
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -759,11 +736,7 @@ mod tests {
         let dir = temp_dir("prevhash");
         let path = dir.join("session.jsonl");
 
-        let mut logger = SessionLogger::open(
-            &path,
-            &LoggerOptions::new(false, true),
-        )
-        .unwrap();
+        let mut logger = SessionLogger::open(&path, &LoggerOptions::new(false, true)).unwrap();
         logger.append(sample_input()).unwrap();
         logger.append(sample_input()).unwrap();
 

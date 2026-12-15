@@ -1,4 +1,4 @@
-use crate::tokens::{estimate_cost_usd_detailed, PricingTable};
+use crate::tokens::{PricingTable, estimate_cost_usd_detailed};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum AlertLevel {
@@ -53,7 +53,9 @@ impl SpendTracker {
     }
 
     pub fn total_tokens(&self) -> u64 {
-        self.total_input_tokens + self.total_cache_read_tokens + self.total_cache_creation_tokens
+        self.total_input_tokens
+            + self.total_cache_read_tokens
+            + self.total_cache_creation_tokens
             + self.total_output_tokens
     }
 
@@ -170,7 +172,10 @@ mod tests {
         // ~0.30 USD (100k input on sonnet @ $3/M) -> below 80%
         let (c1, a1) = tracker.record_turn(
             "claude-sonnet-4-6",
-            TurnUsage { input_tokens: 100_000, ..TurnUsage::default() },
+            TurnUsage {
+                input_tokens: 100_000,
+                ..TurnUsage::default()
+            },
             12_000,
             8_000,
         );
@@ -180,7 +185,10 @@ mod tests {
         // +0.15 USD -> total $0.45 (90% of $0.50) -> SoftThresholdCrossed
         let (_c2, a2) = tracker.record_turn(
             "claude-sonnet-4-6",
-            TurnUsage { input_tokens: 50_000, ..TurnUsage::default() },
+            TurnUsage {
+                input_tokens: 50_000,
+                ..TurnUsage::default()
+            },
             5_000,
             3_000,
         );
@@ -189,7 +197,10 @@ mod tests {
         // +0.10 USD -> total $0.55 (>= $0.50) -> BudgetExceeded
         let (_c3, a3) = tracker.record_turn(
             "claude-sonnet-4-6",
-            TurnUsage { output_tokens: 6_667, ..TurnUsage::default() },
+            TurnUsage {
+                output_tokens: 6_667,
+                ..TurnUsage::default()
+            },
             0,
             0,
         );
@@ -209,7 +220,10 @@ mod tests {
 
         let (c1, a1) = tracker.record_turn(
             "claude-sonnet-4-6",
-            TurnUsage { input_tokens: 500_000, ..TurnUsage::default() },
+            TurnUsage {
+                input_tokens: 500_000,
+                ..TurnUsage::default()
+            },
             0,
             0,
         );
@@ -219,7 +233,10 @@ mod tests {
 
         let (c2, a2) = tracker.record_turn(
             "claude-sonnet-4-6",
-            TurnUsage { input_tokens: 500_000, ..TurnUsage::default() },
+            TurnUsage {
+                input_tokens: 500_000,
+                ..TurnUsage::default()
+            },
             0,
             0,
         );

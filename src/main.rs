@@ -234,8 +234,7 @@ async fn main() -> Result<()> {
             let log_path = log_file.unwrap_or_else(|| {
                 log::default_sessions_dir().join(format!("session-{sid}.jsonl"))
             });
-            let workspace = std::env::current_dir()
-                .unwrap_or_else(|_| PathBuf::from("."));
+            let workspace = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
             let snap_cfg = snapshot::SnapshotConfig::load(&workspace);
             let pricing = match pricing_file {
                 Some(p) => tokens::load_pricing_file(&p)?,
@@ -313,8 +312,9 @@ fn run_scan(path: Option<PathBuf>, limit: usize, json_out: bool) -> Result<()> {
 
 fn run_compress(file: Option<PathBuf>, show_stats: bool) -> Result<()> {
     let input = match file {
-        Some(p) => fs::read_to_string(&p)
-            .with_context(|| format!("failed to read {}", p.display()))?,
+        Some(p) => {
+            fs::read_to_string(&p).with_context(|| format!("failed to read {}", p.display()))?
+        }
         None => {
             let mut buf = String::new();
             io::stdin().read_to_string(&mut buf)?;
@@ -428,12 +428,20 @@ fn run_log(action: LogAction) -> Result<()> {
                     e.output_tokens,
                     e.saved_tokens,
                     e.estimated_usd,
-                    if e.usage_source.is_empty() { "unknown" } else { &e.usage_source },
+                    if e.usage_source.is_empty() {
+                        "unknown"
+                    } else {
+                        &e.usage_source
+                    },
                     &e.entry_hash[..10.min(e.entry_hash.len())]
                 );
                 println!(
                     "  endpoint:{}",
-                    if e.endpoint.is_empty() { "(unknown)" } else { &e.endpoint }
+                    if e.endpoint.is_empty() {
+                        "(unknown)"
+                    } else {
+                        &e.endpoint
+                    }
                 );
                 println!("  content: {}", content_note);
                 if show_content && e.content_saved {
@@ -451,7 +459,6 @@ fn run_log(action: LogAction) -> Result<()> {
         }
     }
 }
-
 
 // ---------------------------------------------------------------------------
 // shiv snapshot — content-addressed file snapshots (opt-in via proxy --snapshot)
@@ -486,9 +493,11 @@ fn run_snapshot(action: SnapshotAction) -> Result<()> {
     match action {
         SnapshotAction::List { limit, session } => snapshot_list(limit, session),
         SnapshotAction::Diff { turn_id, session } => snapshot_diff(turn_id, session),
-        SnapshotAction::Rollback { turn_id, dry_run, session } => {
-            snapshot_rollback(turn_id, dry_run, session)
-        }
+        SnapshotAction::Rollback {
+            turn_id,
+            dry_run,
+            session,
+        } => snapshot_rollback(turn_id, dry_run, session),
     }
 }
 
@@ -565,7 +574,12 @@ fn snapshot_diff(turn_id: u64, session: Option<String>) -> Result<()> {
         }
     }
 
-    let mut rels: Vec<PathBuf> = m.pre_state.keys().chain(m.post_state.keys()).cloned().collect();
+    let mut rels: Vec<PathBuf> = m
+        .pre_state
+        .keys()
+        .chain(m.post_state.keys())
+        .cloned()
+        .collect();
     rels.sort();
     rels.dedup();
     if rels.is_empty() {
@@ -588,7 +602,10 @@ fn snapshot_diff(turn_id: u64, session: Option<String>) -> Result<()> {
             eprintln!("  ! blob missing/unreadable — cannot render the diff for this file");
             continue;
         }
-        print!("{}", snapshot::render_diff(&rel_disp, pre_bytes.as_deref(), post_bytes.as_deref()));
+        print!(
+            "{}",
+            snapshot::render_diff(&rel_disp, pre_bytes.as_deref(), post_bytes.as_deref())
+        );
     }
     Ok(())
 }
@@ -600,7 +617,10 @@ fn snapshot_rollback(turn_id: u64, dry_run: bool, session: Option<String>) -> Re
     let outcome = snapshot::rollback_session_turns(&root, &cwd, &sid, turn_id, dry_run)?;
 
     if dry_run {
-        println!("DRY-RUN — blast radius for turn #{} (session {}):", turn_id, sid);
+        println!(
+            "DRY-RUN — blast radius for turn #{} (session {}):",
+            turn_id, sid
+        );
         println!("  turns to revert : {}", outcome.turns_reverted);
         println!("  actions         : {}", outcome.actions.len());
         for a in &outcome.actions {
@@ -619,7 +639,10 @@ fn snapshot_rollback(turn_id: u64, dry_run: bool, session: Option<String>) -> Re
         outcome.files_restored, outcome.turns_reverted, sid
     );
     if outcome.files_deleted > 0 {
-        println!("  deleted {} file(s) created during the reverted turns.", outcome.files_deleted);
+        println!(
+            "  deleted {} file(s) created during the reverted turns.",
+            outcome.files_deleted
+        );
     }
     for w in &outcome.warnings {
         eprintln!("  ! {w}");
@@ -627,6 +650,9 @@ fn snapshot_rollback(turn_id: u64, dry_run: bool, session: Option<String>) -> Re
     if let Some(note) = &outcome.side_effect_note {
         eprintln!("!  {note}");
     }
-    println!("  rollback event appended to {}", snapshot::audit_chain_path(&root, &sid).display());
+    println!(
+        "  rollback event appended to {}",
+        snapshot::audit_chain_path(&root, &sid).display()
+    );
     Ok(())
 }

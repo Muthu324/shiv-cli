@@ -1,8 +1,8 @@
 use crate::budget::{SpendTracker, TurnUsage};
-use crate::snapshot::{self, PendingTurn};
 use crate::compress::compress_api_payload;
 use crate::log::{LogRecordInput, LoggerOptions, SessionLogger};
-use crate::tokens::{count_tokens, PricingTable, TOKEN_ESTIMATOR_LABEL};
+use crate::snapshot::{self, PendingTurn};
+use crate::tokens::{PricingTable, TOKEN_ESTIMATOR_LABEL, count_tokens};
 use crate::xray::analyze_request_bloat;
 use anyhow::Result;
 use axum::{
@@ -132,7 +132,10 @@ impl ParsedUpstreamResponse {
         // Anthropic message_start: usage on the message object.
         if let Some(u) = v.pointer("/message/usage") {
             let in_t = u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
-            let cr = u.get("cache_read_input_tokens").and_then(Value::as_u64).unwrap_or(0);
+            let cr = u
+                .get("cache_read_input_tokens")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
             let cc = u
                 .get("cache_creation_input_tokens")
                 .and_then(Value::as_u64)
@@ -148,7 +151,10 @@ impl ParsedUpstreamResponse {
         if let Some(u) = v.get("usage") {
             let out_t = u.get("output_tokens").and_then(Value::as_u64).unwrap_or(0);
             let prompt_t = u.get("prompt_tokens").and_then(Value::as_u64).unwrap_or(0);
-            let completion_t = u.get("completion_tokens").and_then(Value::as_u64).unwrap_or(0);
+            let completion_t = u
+                .get("completion_tokens")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
             let in_t = u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
             if in_t > 0 {
                 self.input_tokens = in_t;
@@ -176,7 +182,10 @@ impl ParsedUpstreamResponse {
         if let Some(d) = v.pointer("/delta/text").and_then(Value::as_str) {
             self.push_text(d);
         }
-        if let Some(d) = v.pointer("/choices/0/delta/content").and_then(Value::as_str) {
+        if let Some(d) = v
+            .pointer("/choices/0/delta/content")
+            .and_then(Value::as_str)
+        {
             self.push_text(d);
         }
     }
@@ -190,14 +199,20 @@ impl ParsedUpstreamResponse {
         };
         if let Some(u) = v.get("usage") {
             let in_t = u.get("input_tokens").and_then(Value::as_u64).unwrap_or(0);
-            let cr = u.get("cache_read_input_tokens").and_then(Value::as_u64).unwrap_or(0);
+            let cr = u
+                .get("cache_read_input_tokens")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
             let cc = u
                 .get("cache_creation_input_tokens")
                 .and_then(Value::as_u64)
                 .unwrap_or(0);
             let out_t = u.get("output_tokens").and_then(Value::as_u64).unwrap_or(0);
             let prompt_t = u.get("prompt_tokens").and_then(Value::as_u64).unwrap_or(0);
-            let completion_t = u.get("completion_tokens").and_then(Value::as_u64).unwrap_or(0);
+            let completion_t = u
+                .get("completion_tokens")
+                .and_then(Value::as_u64)
+                .unwrap_or(0);
             if in_t + cr + cc > 0 {
                 self.input_tokens = in_t;
                 self.cache_read_tokens = cr;
@@ -233,7 +248,10 @@ impl ParsedUpstreamResponse {
         }
         // OpenAI choices
         if self.text.is_empty() {
-            if let Some(t) = v.pointer("/choices/0/message/content").and_then(Value::as_str) {
+            if let Some(t) = v
+                .pointer("/choices/0/message/content")
+                .and_then(Value::as_str)
+            {
                 self.push_text(t);
             }
         }
@@ -245,7 +263,10 @@ impl ParsedUpstreamResponse {
 /// (non-cached input, cache read, cache creation, output).
 fn parse_openai_usage(u: &Value) -> (u64, u64, u64, u64) {
     let prompt_t = u.get("prompt_tokens").and_then(Value::as_u64).unwrap_or(0);
-    let completion_t = u.get("completion_tokens").and_then(Value::as_u64).unwrap_or(0);
+    let completion_t = u
+        .get("completion_tokens")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
     let cached = u
         .pointer("/prompt_tokens_details/cached_tokens")
         .and_then(Value::as_u64)
@@ -278,8 +299,21 @@ fn is_sensitive_param(name: &str) -> bool {
         return false;
     }
     [
-        "key", "token", "secret", "password", "passwd", "pwd", "auth", "credential", "signature",
-        "sig", "session", "cookie", "private", "bearer", "access",
+        "key",
+        "token",
+        "secret",
+        "password",
+        "passwd",
+        "pwd",
+        "auth",
+        "credential",
+        "signature",
+        "sig",
+        "session",
+        "cookie",
+        "private",
+        "bearer",
+        "access",
     ]
     .iter()
     .any(|k| n.contains(k))
@@ -384,7 +418,11 @@ pub async fn run_proxy(config: ProxyConfig) -> Result<()> {
     );
     println!(
         "  Redaction   : {}",
-        if config.redact_logs { "ON" } else { "OFF (known secrets may be stored)" }
+        if config.redact_logs {
+            "ON"
+        } else {
+            "OFF (known secrets may be stored)"
+        }
     );
     println!("  Pricing     : {}", config.pricing.label());
     println!("  Token est   : {TOKEN_ESTIMATOR_LABEL}");
@@ -535,11 +573,8 @@ fn capture_post_state(state: &Arc<ProxyState>, ids: &[String]) {
             },
             prev_ledger_hash,
         );
-        if let Err(e) = snapshot::append_manifest(
-            &store_root,
-            &state.config.session_id,
-            &manifest,
-        ) {
+        if let Err(e) = snapshot::append_manifest(&store_root, &state.config.session_id, &manifest)
+        {
             eprintln!("\x1b[31m[snapshot] failed to append manifest: {e}\x1b[0m");
             continue;
         }
@@ -558,10 +593,7 @@ async fn handle_proxy_request(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let path_and_query = uri
-        .path_and_query()
-        .map(|pq| pq.as_str())
-        .unwrap_or("/");
+    let path_and_query = uri.path_and_query().map(|pq| pq.as_str()).unwrap_or("/");
     // Endpoint for logging/printing: sanitized so credentials never land in logs.
     let sanitized_endpoint = sanitize_endpoint(path_and_query);
     let target_url = format!(
@@ -623,7 +655,7 @@ async fn handle_proxy_request(
     let req_method = match reqwest::Method::from_bytes(method.as_str().as_bytes()) {
         Ok(m) => m,
         Err(e) => {
-            return (StatusCode::BAD_REQUEST, format!("Invalid HTTP method: {e}")).into_response()
+            return (StatusCode::BAD_REQUEST, format!("Invalid HTTP method: {e}")).into_response();
         }
     };
 
@@ -652,8 +684,8 @@ async fn handle_proxy_request(
         }
     };
 
-    let status = StatusCode::from_u16(upstream_resp.status().as_u16())
-        .unwrap_or(StatusCode::BAD_GATEWAY);
+    let status =
+        StatusCode::from_u16(upstream_resp.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
 
     let mut resp_headers = HeaderMap::new();
     for (name, val) in upstream_resp.headers() {
@@ -754,7 +786,11 @@ async fn handle_proxy_request(
             if !tool_uses.is_empty() {
                 // Replace any stale pending turns from earlier generations —
                 // only the newest tool uses are relevant to the next request.
-                state_clone.pending_turns.lock().expect("pending turns mutex").clear();
+                state_clone
+                    .pending_turns
+                    .lock()
+                    .expect("pending turns mutex")
+                    .clear();
                 let workspace = state_clone.config.workspace.clone();
                 let store_root = snapshot::store_root();
                 for tu in &tool_uses {
@@ -777,8 +813,11 @@ async fn handle_proxy_request(
                             .as_bytes(),
                     );
                     let warnings_count = captured.warnings.len();
-                    state_clone.pending_turns.lock().expect("pending turns mutex").push(
-                        PendingTurn {
+                    state_clone
+                        .pending_turns
+                        .lock()
+                        .expect("pending turns mutex")
+                        .push(PendingTurn {
                             turn_id,
                             tool_use_id: tu.id.clone(),
                             tool_name: tu.name.clone(),
@@ -788,12 +827,15 @@ async fn handle_proxy_request(
                             full_scan,
                             pre_state: captured.state,
                             warnings: captured.warnings,
-                        },
-                    );
+                        });
                     println!(
                         "\x1b[90m[snapshot] turn #{turn_id} pre-captured ({} {}, {} warnings)\x1b[0m",
                         tu.name,
-                        if full_scan { "workspace scan" } else { "explicit paths" },
+                        if full_scan {
+                            "workspace scan"
+                        } else {
+                            "explicit paths"
+                        },
                         warnings_count
                     );
                 }
@@ -816,9 +858,8 @@ async fn handle_proxy_request(
 
         if is_llm_turn {
             let parsed = parser;
-            let total_input = parsed.input_tokens
-                + parsed.cache_read_tokens
-                + parsed.cache_creation_tokens;
+            let total_input =
+                parsed.input_tokens + parsed.cache_read_tokens + parsed.cache_creation_tokens;
             let usage_source = if !parsed.stream_complete || parsed.retained_truncated {
                 "partial"
             } else if parsed.input_seen && parsed.output_seen {
@@ -967,9 +1008,8 @@ data: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":272}}\n\n";
 
     #[test]
     fn sanitize_endpoint_redacts_credentials_and_userinfo() {
-        let out = sanitize_endpoint(
-            "/v1/messages?api_key=sk-secret123&token=bearertok&max_tokens=1000",
-        );
+        let out =
+            sanitize_endpoint("/v1/messages?api_key=sk-secret123&token=bearertok&max_tokens=1000");
         assert!(!out.contains("sk-secret123"));
         assert!(!out.contains("bearertok"));
         assert!(out.contains("max_tokens=1000"));

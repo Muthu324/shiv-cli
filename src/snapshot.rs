@@ -15,7 +15,7 @@
 //! never transmitted. POSIX permissions are recorded and restored, not the
 //! file modes of third-party dependencies.
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashSet};
@@ -132,10 +132,7 @@ impl SnapshotConfig {
         let mut cfg = Self::default();
         for line in raw.lines() {
             let line = line.trim();
-            if line.is_empty()
-                || line.starts_with('#')
-                || line.starts_with(';')
-            {
+            if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
                 continue;
             }
             let Some((key, value)) = line.split_once('=') else {
@@ -450,10 +447,7 @@ pub fn capture_paths(
                         files.push((rel.to_path_buf(), abs));
                     }
                 }
-                None => warnings.push(format!(
-                    "skipped (outside workspace): {}",
-                    raw.display()
-                )),
+                None => warnings.push(format!("skipped (outside workspace): {}", raw.display())),
             }
         }
     }
@@ -462,7 +456,10 @@ pub fn capture_paths(
         store_root,
         files,
         max_bytes,
-        CapturedState { state: BTreeMap::new(), warnings },
+        CapturedState {
+            state: BTreeMap::new(),
+            warnings,
+        },
     )
 }
 
@@ -483,13 +480,17 @@ fn capture_files(
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
         if is_secret_like_name(&name) {
-            state.warnings.push(format!("skipped (secret-like name): {}", rel.display()));
+            state
+                .warnings
+                .push(format!("skipped (secret-like name): {}", rel.display()));
             continue;
         }
         let symlink_meta = fs::symlink_metadata(&abs);
         if let Ok(meta) = symlink_meta {
             if meta.file_type().is_symlink() {
-                state.warnings.push(format!("skipped (symlink): {}", rel.display()));
+                state
+                    .warnings
+                    .push(format!("skipped (symlink): {}", rel.display()));
                 continue;
             }
         }
@@ -512,13 +513,17 @@ fn capture_files(
         let bytes = match fs::read(&abs) {
             Ok(b) => b,
             Err(e) => {
-                state.warnings.push(format!("skipped (read error: {e}): {}", rel.display()));
+                state
+                    .warnings
+                    .push(format!("skipped (read error: {e}): {}", rel.display()));
                 continue;
             }
         };
         let hash = sha256_hex(&bytes);
         if let Err(e) = store_blob(&objects, &hash, &bytes) {
-            state.warnings.push(format!("skipped (blob error: {e}): {}", rel.display()));
+            state
+                .warnings
+                .push(format!("skipped (blob error: {e}): {}", rel.display()));
             continue;
         }
         state.state.insert(
@@ -555,8 +560,16 @@ pub fn extract_tool_uses(raw: &[u8]) -> Vec<ToolUseBlock> {
         if let Some(arr) = v.get("content").and_then(|c| c.as_array()) {
             for b in arr {
                 if b.get("type").and_then(|t| t.as_str()) == Some("tool_use") {
-                    let id = b.get("id").and_then(|i| i.as_str()).unwrap_or("").to_string();
-                    let name = b.get("name").and_then(|n| n.as_str()).unwrap_or("").to_string();
+                    let id = b
+                        .get("id")
+                        .and_then(|i| i.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    let name = b
+                        .get("name")
+                        .and_then(|n| n.as_str())
+                        .unwrap_or("")
+                        .to_string();
                     let input = b.get("input").cloned().unwrap_or(serde_json::json!({}));
                     out.push(ToolUseBlock { id, name, input });
                 }
@@ -565,11 +578,17 @@ pub fn extract_tool_uses(raw: &[u8]) -> Vec<ToolUseBlock> {
         // OpenAI chat completions (body): choices[].message.tool_calls[]
         if let Some(choices) = v.get("choices").and_then(|c| c.as_array()) {
             for ch in choices {
-                let Some(msg) = ch.get("message") else { continue };
+                let Some(msg) = ch.get("message") else {
+                    continue;
+                };
                 if let Some(tc) = msg.get("tool_calls").and_then(|t| t.as_array()) {
                     for c in tc {
                         if let Some(fn_) = c.get("function") {
-                            let id = c.get("id").and_then(|i| i.as_str()).unwrap_or("").to_string();
+                            let id = c
+                                .get("id")
+                                .and_then(|i| i.as_str())
+                                .unwrap_or("")
+                                .to_string();
                             let name = fn_
                                 .get("name")
                                 .and_then(|n| n.as_str())
@@ -586,10 +605,18 @@ pub fn extract_tool_uses(raw: &[u8]) -> Vec<ToolUseBlock> {
                 }
                 // Legacy OpenAI function_call.
                 if let Some(fc) = msg.get("function_call") {
-                    let name = fc.get("name").and_then(|n| n.as_str()).unwrap_or("").to_string();
+                    let name = fc
+                        .get("name")
+                        .and_then(|n| n.as_str())
+                        .unwrap_or("")
+                        .to_string();
                     let args = fc.get("arguments").and_then(|a| a.as_str()).unwrap_or("{}");
                     let input = serde_json::from_str(args).unwrap_or(serde_json::json!({}));
-                    out.push(ToolUseBlock { id: String::new(), name, input });
+                    out.push(ToolUseBlock {
+                        id: String::new(),
+                        name,
+                        input,
+                    });
                 }
             }
         }
@@ -610,20 +637,32 @@ pub fn extract_tool_uses(raw: &[u8]) -> Vec<ToolUseBlock> {
     let text = String::from_utf8_lossy(raw);
     for line in text.lines() {
         let line = line.trim_end();
-        let Some(data) = line.strip_prefix("data:") else { continue };
+        let Some(data) = line.strip_prefix("data:") else {
+            continue;
+        };
         let data = data.trim();
         if data.is_empty() || data == "[DONE]" {
             continue;
         }
-        let Ok(v) = serde_json::from_str::<serde_json::Value>(data) else { continue };
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(data) else {
+            continue;
+        };
         match v.get("type").and_then(|t| t.as_str()) {
             Some("content_block_start") => {
                 if let Some(cb) = v.get("content_block") {
                     let ty = cb.get("type").and_then(|t| t.as_str());
                     if ty == Some("tool_use") || ty == Some("function_call") {
                         pending = Some(Pending {
-                            id: cb.get("id").and_then(|i| i.as_str()).unwrap_or("").to_string(),
-                            name: cb.get("name").and_then(|n| n.as_str()).unwrap_or("").to_string(),
+                            id: cb
+                                .get("id")
+                                .and_then(|i| i.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                            name: cb
+                                .get("name")
+                                .and_then(|n| n.as_str())
+                                .unwrap_or("")
+                                .to_string(),
                             index: v.get("index").and_then(|i| i.as_u64()).unwrap_or(0),
                             input_json: String::new(),
                         });
@@ -635,9 +674,8 @@ pub fn extract_tool_uses(raw: &[u8]) -> Vec<ToolUseBlock> {
                     (v.get("index").and_then(|i| i.as_u64()), pending.as_mut())
                 {
                     if idx == p.index {
-                        if let Some(partial) = v
-                            .pointer("/delta/partial_json")
-                            .and_then(|s| s.as_str())
+                        if let Some(partial) =
+                            v.pointer("/delta/partial_json").and_then(|s| s.as_str())
                         {
                             p.input_json.push_str(partial);
                         }
@@ -646,9 +684,13 @@ pub fn extract_tool_uses(raw: &[u8]) -> Vec<ToolUseBlock> {
             }
             Some("content_block_stop") => {
                 if let Some(p) = pending.take() {
-                    let input = serde_json::from_str(&p.input_json)
-                        .unwrap_or(serde_json::json!({}));
-                    out.push(ToolUseBlock { id: p.id, name: p.name, input });
+                    let input =
+                        serde_json::from_str(&p.input_json).unwrap_or(serde_json::json!({}));
+                    out.push(ToolUseBlock {
+                        id: p.id,
+                        name: p.name,
+                        input,
+                    });
                 }
             }
             _ => {}
@@ -657,9 +699,12 @@ pub fn extract_tool_uses(raw: &[u8]) -> Vec<ToolUseBlock> {
     // Anthropic sends input_json_delta BEFORE content_block_stop; a trailing
     // tool_use without a stop (truncated response) is kept as-is.
     if let Some(p) = pending.take() {
-        let input = serde_json::from_str(&p.input_json)
-            .unwrap_or(serde_json::json!({}));
-        out.push(ToolUseBlock { id: p.id, name: p.name, input });
+        let input = serde_json::from_str(&p.input_json).unwrap_or(serde_json::json!({}));
+        out.push(ToolUseBlock {
+            id: p.id,
+            name: p.name,
+            input,
+        });
     }
     out
 }
@@ -684,24 +729,39 @@ pub fn extract_targets(tool_name: &str, input: &serde_json::Value) -> (Vec<PathB
             | "plan"
             | "web_fetch"
     );
-    let is_bash =
-        matches!(lower.as_str(), "bash" | "shell" | "zsh" | "sh" | "powershell" | "pwsh" | "cmd")
-            || lower.starts_with("mcp__")
-            || lower.starts_with("mcp_");
+    let is_bash = matches!(
+        lower.as_str(),
+        "bash" | "shell" | "zsh" | "sh" | "powershell" | "pwsh" | "cmd"
+    ) || lower.starts_with("mcp__")
+        || lower.starts_with("mcp_");
     if is_bash {
         return (vec![], true);
     }
     if read_only {
         return (vec![], false);
     }
-    for key in ["file_path", "path", "filepath", "filename", "file", "target"] {
+    for key in [
+        "file_path",
+        "path",
+        "filepath",
+        "filename",
+        "file",
+        "target",
+    ] {
         if let Some(s) = input.get(key).and_then(|v| v.as_str()) {
             return (vec![PathBuf::from(s)], false);
         }
     }
     for key in ["arguments", "input", "args"] {
         if let Some(obj) = input.get(key).and_then(|v| v.as_object()) {
-            for k2 in ["file_path", "path", "filepath", "filename", "file", "target"] {
+            for k2 in [
+                "file_path",
+                "path",
+                "filepath",
+                "filename",
+                "file",
+                "target",
+            ] {
                 if let Some(s) = obj.get(k2).and_then(|v| v.as_str()) {
                     return (vec![PathBuf::from(s)], false);
                 }
@@ -769,7 +829,10 @@ pub fn changed_entries(
             || (pre_exists && post_exists && pre_e.unwrap().size != post_e.unwrap().size)
             || (pre_exists && post_exists && pre_e.unwrap().mode != post_e.unwrap().mode);
         if changed {
-            out_pre.insert(rel.clone(), pre_e.cloned().unwrap_or_else(FileEntry::missing));
+            out_pre.insert(
+                rel.clone(),
+                pre_e.cloned().unwrap_or_else(FileEntry::missing),
+            );
             out_post.insert(rel, post_e.cloned().unwrap_or_else(FileEntry::missing));
         }
     }
@@ -787,15 +850,10 @@ pub fn finalize_manifest(mut manifest: TurnManifest, prev_ledger_hash: String) -
 // manifests (append-only, JSONL)
 // ---------------------------------------------------------------------------
 
-pub fn append_manifest(
-    root: &Path,
-    session_id: &str,
-    manifest: &TurnManifest,
-) -> Result<()> {
+pub fn append_manifest(root: &Path, session_id: &str, manifest: &TurnManifest) -> Result<()> {
     let dir = session_dir(root, session_id);
-    fs::create_dir_all(&dir).with_context(|| {
-        format!("failed to create snapshot directory {}", dir.display())
-    })?;
+    fs::create_dir_all(&dir)
+        .with_context(|| format!("failed to create snapshot directory {}", dir.display()))?;
     let path = manifests_path(root, session_id);
     let mut opts = OpenOptions::new();
     opts.create(true).append(true);
@@ -814,8 +872,8 @@ pub fn append_manifest(
 
 pub fn load_manifests(root: &Path, session_id: &str) -> Result<Vec<TurnManifest>> {
     let path = manifests_path(root, session_id);
-    let raw = fs::read_to_string(&path)
-        .with_context(|| format!("failed to read {}", path.display()))?;
+    let raw =
+        fs::read_to_string(&path).with_context(|| format!("failed to read {}", path.display()))?;
     let mut out = Vec::new();
     for (i, line) in raw.lines().enumerate() {
         let trimmed = line.trim();
@@ -855,7 +913,10 @@ pub fn verify_manifests(records: &[TurnManifest]) -> Result<()> {
             bail!("duplicate turn_id {} in manifests", m.turn_id);
         }
         if m.manifest_hash != m.compute_hash() {
-            bail!("TAMPER DETECTED in manifest #{}: manifest_hash mismatch", m.turn_id);
+            bail!(
+                "TAMPER DETECTED in manifest #{}: manifest_hash mismatch",
+                m.turn_id
+            );
         }
     }
     Ok(())
@@ -939,15 +1000,13 @@ pub fn rollback_session_turns(
                 match read_blob(root, hash) {
                     Ok(content) => match write_file_with_mode(&abs, &content, entry.mode) {
                         Ok(()) => outcome.files_restored += 1,
-                        Err(e) => outcome.warnings.push(format!(
-                            "could not restore {}: {e}",
-                            rel.display()
-                        )),
+                        Err(e) => outcome
+                            .warnings
+                            .push(format!("could not restore {}: {e}", rel.display())),
                     },
-                    Err(e) => outcome.warnings.push(format!(
-                        "could not restore {}: {e}",
-                        rel.display()
-                    )),
+                    Err(e) => outcome
+                        .warnings
+                        .push(format!("could not restore {}: {e}", rel.display())),
                 }
             } else {
                 if dry_run {
@@ -961,10 +1020,9 @@ pub fn rollback_session_turns(
                 if abs.exists() {
                     match fs::remove_file(&abs) {
                         Ok(()) => outcome.files_deleted += 1,
-                        Err(e) => outcome.warnings.push(format!(
-                            "could not delete {}: {e}",
-                            rel.display()
-                        )),
+                        Err(e) => outcome
+                            .warnings
+                            .push(format!("could not delete {}: {e}", rel.display())),
                     }
                 }
             }
@@ -987,9 +1045,8 @@ pub fn rollback_session_turns(
 /// Append a RollbackEvent to the session's hash-chained audit.chain.
 fn append_rollback_event(root: &Path, session_id: &str, outcome: &RollbackOutcome) -> Result<()> {
     let dir = session_dir(root, session_id);
-    fs::create_dir_all(&dir).with_context(|| {
-        format!("failed to create audit chain directory {}", dir.display())
-    })?;
+    fs::create_dir_all(&dir)
+        .with_context(|| format!("failed to create audit chain directory {}", dir.display()))?;
     let path = audit_chain_path(root, session_id);
     let mut prev = "GENESIS".to_string();
     if path.exists() {
@@ -1081,8 +1138,12 @@ fn write_file_with_mode(abs: &Path, content: &[u8], mode: u32) -> io::Result<()>
 /// `-` deletions (red), `+` additions (green), context lines (gray),
 /// hunk headers cyan, file name bolded.
 pub fn render_diff(file_label: &str, old: Option<&[u8]>, new: Option<&[u8]>) -> String {
-    let old_text = old.map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
-    let new_text = new.map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
+    let old_text = old
+        .map(|b| String::from_utf8_lossy(b).into_owned())
+        .unwrap_or_default();
+    let new_text = new
+        .map(|b| String::from_utf8_lossy(b).into_owned())
+        .unwrap_or_default();
     let old_binary = old.map(|b| b.contains(&0)).unwrap_or(false);
     let new_binary = new.map(|b| b.contains(&0)).unwrap_or(false);
     if old_binary || new_binary {
@@ -1130,7 +1191,10 @@ mod tests {
     fn temp_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
             "shiv_snap_{tag}_{}_{}",
-            SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos(),
             uuid::Uuid::new_v4()
         ));
         fs::create_dir_all(&dir).unwrap();
@@ -1278,6 +1342,9 @@ mod tests {
         assert_eq!(blocks.len(), 1);
         assert_eq!(blocks[0].name, "Write");
         assert_eq!(blocks[0].id, "toolu_1");
-        assert_eq!(blocks[0].input.get("file_path").and_then(|v| v.as_str()), Some("/a"));
+        assert_eq!(
+            blocks[0].input.get("file_path").and_then(|v| v.as_str()),
+            Some("/a")
+        );
     }
 }

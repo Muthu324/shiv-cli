@@ -6,7 +6,7 @@
 //! no timestamps, no network, no uploads. Nothing here is invoice data.
 
 use crate::compress::{CompressionStats, compress_text};
-use crate::tokens::{PricingTable, estimate_cost_usd_detailed, TOKEN_ESTIMATOR_LABEL};
+use crate::tokens::{PricingTable, TOKEN_ESTIMATOR_LABEL, estimate_cost_usd_detailed};
 use crate::xray::extract_content_blocks;
 use anyhow::{Context, Result};
 use serde_json::Value;
@@ -293,9 +293,7 @@ pub fn render_bench(report: &BenchReport) -> String {
     out.push_str("Estimated cost difference:\n");
     out.push_str(&format!(
         "  before: ~${:.4}   after: ~${:.4}   difference: ~${:.4}\n",
-        report.before_usd,
-        report.after_usd,
-        cost_diff
+        report.before_usd, report.after_usd, cost_diff
     ));
     out.push_str("  (estimate, not provider invoice — cache-aware rates where available)\n\n");
 
@@ -316,7 +314,10 @@ pub fn render_bench(report: &BenchReport) -> String {
         any_transform = true;
     }
     if report.stats.blank_lines_removed > 0 {
-        out.push_str(&format!("  Blank lines collapsed: {}\n", report.stats.blank_lines_removed));
+        out.push_str(&format!(
+            "  Blank lines collapsed: {}\n",
+            report.stats.blank_lines_removed
+        ));
         any_transform = true;
     }
     if report.stats.noise_lines_collapsed > 0 {
@@ -436,7 +437,10 @@ mod tests {
 
     #[test]
     fn model_flag_overrides_detected_model() {
-        let input = temp_input("payload.json", "{\"model\":\"claude-sonnet-4-6\",\"messages\":[]}");
+        let input = temp_input(
+            "payload.json",
+            "{\"model\":\"claude-sonnet-4-6\",\"messages\":[]}",
+        );
         let report = run_bench(&input, Some("gpt-5".to_string()), None).unwrap();
         assert_eq!(report.model, "gpt-5");
         assert_eq!(report.model_source, "--model flag");
@@ -456,18 +460,20 @@ mod tests {
             "Compiling foo\nCompiling bar\nCompiling baz\nCompiling qux\nCompiling quux\nCompiling corge\n",
         );
         let report = run_bench(&input, None, None).unwrap();
-        assert!(report
-            .warnings
-            .iter()
-            .any(|w| w.contains("Repeated/noise") || w.contains("repeated")));
+        assert!(
+            report
+                .warnings
+                .iter()
+                .any(|w| w.contains("Repeated/noise") || w.contains("repeated"))
+        );
         let _ = std::fs::remove_dir_all(input.parent().unwrap());
     }
 
     #[test]
     fn fixture_files_benchmark_without_failing() {
         // Sanitized sample fixtures must be parseable and deterministic.
-        let fixture = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("fixtures/bench/sample-tool-output.log");
+        let fixture =
+            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures/bench/sample-tool-output.log");
         let report = run_bench(&fixture, None, None).unwrap();
         assert!(report.stats.original_tokens > 0);
         let rendered = render_bench(&report);
