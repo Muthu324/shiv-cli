@@ -14,9 +14,11 @@
   </a>
 </p>
 
+<p align="center">
+  <img src="assets/shiv-cli-demo.gif" alt="Shiv CLI Demo" width="100%">
+</p>
 
 ⭐ Help us reach more developers and grow the Shiv community. Star this repo!
-
 
 **Shiv** is a local-first CLI for understanding and improving coding-agent sessions: what they cost, where context is wasted, and what was recorded.
 
