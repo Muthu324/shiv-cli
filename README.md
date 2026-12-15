@@ -1,8 +1,8 @@
 <h1 align="center">SHIV CLI</h1>
 
-<p align="center">
+<h3 align="center">
   <strong>AI Coding-Agent Visibility, Context Optimization & Audit Logs</strong>
-</p>
+</h3>
 
 <p align="center">
   <a href="LICENSE.md">
@@ -13,6 +13,10 @@
     <img src="https://img.shields.io/github/stars/Muthu324/shiv-cli?style=for-the-badge" alt="GitHub Stars">
   </a>
 </p>
+
+
+⭐ Help us reach more developers and grow the Shiv community. Star this repo!
+
 
 **Shiv** is a local-first CLI for understanding and improving coding-agent sessions: what they cost, where context is wasted, and what was recorded.
 
