@@ -1,4 +1,4 @@
-<h1 align="center">🛡️ SHIV CLI</h1>
+<h1 align="center"> SHIV-CLI</h1>
 
 <p align="center">
   <strong>Your AI Coding Agent's Time Machine</strong>
