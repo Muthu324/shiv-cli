@@ -8,6 +8,7 @@
   <a href="LICENSE.md">
     <img src="https://img.shields.io/github/license/Muthu324/shiv-cli?style=for-the-badge" alt="License">
   </a>
+  <img src="https://img.shields.io/github/v/release/Muthu324/shiv-cli?style=for-the-badge&label=Version" alt="Latest Release">
   <img src="https://img.shields.io/badge/Built%20with-Rust-orange?style=for-the-badge&logo=rust&logoColor=white" alt="Built with Rust">
   <a href="https://github.com/Muthu324/shiv-cli/stargazers">
     <img src="https://img.shields.io/github/stars/Muthu324/shiv-cli?style=for-the-badge" alt="GitHub Stars">
@@ -214,7 +215,7 @@ Upstream failures return `502`. Inspection/logging failures never turn into sile
 
 ## Releases
 
-Releases are cut from annotated tags (`v*`, e.g. `v2.0.0`). Pushing a tag triggers `.github/workflows/release.yml`, which:
+Releases are cut from annotated tags (`v*`, e.g. `v0.2.0`). Pushing a tag triggers `.github/workflows/release.yml`, which:
 
 1. runs the full test suite (`cargo test --all-targets --locked`) — release is blocked if it fails,
 2. verifies the tag matches `Cargo.toml`,
