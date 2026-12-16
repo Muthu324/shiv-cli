@@ -19,9 +19,9 @@
   </a>
 </p>
 
-<p align="center">
-  <img src="assets/Demo2.mp4" alt="Shiv CLI Demo" width="100%">
-</p>
+ <div align="center">
+  <video src="https://github.com/Muthu324/shiv-cli/assets/Demo2.mp4" controls width="300"></video>
+</div>
 
 <p align="center">
   <strong>⭐ Star this repo to support the project!</strong>
