@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/shiv-cli-demo.gif" alt="Shiv CLI Demo" width="100%">
+  <img src="assets/shiv-cli-60sec-demo.gif" alt="Shiv CLI 60-Second Demo" width="100%">
 </p>
 
 <p align="center">
