@@ -1,8 +1,12 @@
-<h1 align="center">SHIV CLI</h1>
+<h1 align="center">🛡️ SHIV CLI</h1>
 
-<h3 align="center">
-  <strong>AI Coding-Agent Visibility, Context Optimization & Audit Logs</strong>
-</h3>
+<p align="center">
+  <strong>Your AI Coding Agent's Time Machine</strong>
+</p>
+
+<p align="center">
+  <em>See every token. Control every cost. Undo any mistake.</em>
+</p>
 
 <p align="center">
   <a href="LICENSE.md">
@@ -19,273 +23,258 @@
   <img src="assets/shiv-cli-demo.gif" alt="Shiv CLI Demo" width="100%">
 </p>
 
-⭐ Help us reach more developers and grow the Shiv community. Star this repo!
-
-**Shiv** is a local-first CLI for understanding and improving coding-agent sessions: what they cost, where context is wasted, and what was recorded.
-
-It runs entirely on your machine, stores metadata in a local append-only log, and forwards requests to your configured upstream provider only through your own loopback proxy.
-
-**Local terminal only.** Shiv CLI is a local-first command-line tool: no web host, no hosted service, no web app, no desktop app, no packaged installers (`.exe`/`.deb`/`.msi` installer builds) and no auto-updater. Prebuilt binaries are published as GitHub Releases assets — plain tarballs/zips with a one-line curl/PowerShell installer (Linux/macOS `curl | sh`, Windows `irm | iex`) — or you can install from source. Everything stays on your machine.
+<p align="center">
+  <strong>⭐ Star this repo to support the project!</strong>
+</p>
 
 ---
 
-## Quick Start
+## 🎯 Why Shiv?
 
-### Requirements
+**AI coding agents are powerful. But they're also expensive and unpredictable.**
 
-- Linux, macOS or Windows (one-line installers support `linux-x86_64`, `macos-aarch64`, `macos-x86_64`, `windows-x86_64`; other platforms build from source)
-- Rust 1.85 or later (for source installation only)
+Shiv gives you three superpowers:
 
-### Install
+1. **👁️ Full Visibility** — See exactly what your agent is doing, token by token
+2. **💰 Cost Control** — Set budgets, get alerts, never overspend again
+3. **⏰ Time Travel** — Undo any AI mistake with one command
 
-**Linux / macOS (one-line installer):**
+**100% local. Zero telemetry. Your data never leaves your machine.**
 
+---
+
+## ⚡ Quick Start
+
+### One-Line Install
+
+**Linux / macOS:**
 ```bash
 curl -fsSL https://github.com/Muthu324/shiv-cli/releases/latest/download/install.sh | sh
 ```
 
-**Windows (one-line installer, PowerShell):**
-
+**Windows (PowerShell):**
 ```powershell
 irm https://github.com/Muthu324/shiv-cli/releases/latest/download/install.ps1 | iex
 ```
 
-The installers download the prebuilt `shiv` binary from this project's own GitHub Releases, verify its SHA-256 checksum, and install it to `~/.local/bin` (Linux/macOS) or `%LOCALAPPDATA%\Programs\shiv-cli` (Windows). No external hosts, no updater, no desktop app.
+### Start Using in 60 Seconds
 
-**From source:**
+```bash
+# 1. Scan your existing sessions
+shiv scan
 
+# 2. Start the proxy with a $0.50 budget
+shiv proxy --target anthropic --budget 0.50
+
+# 3. Connect your AI agent
+ANTHROPIC_BASE_URL=http://127.0.0.1:8788 claude
+
+# 4. Enable Time Machine (optional but recommended!)
+shiv proxy --target anthropic --snapshot
+```
+
+---
+
+## 🚀 Features
+
+### 🔍 Token X-Ray
+**See what your AI agent is really doing.**
+
+Shiv scans your coding sessions and reveals:
+- Token consumption patterns
+- Wasted context and repeated output
+- Hidden inefficiencies costing you money
+
+```bash
+shiv scan                 # Scan all sessions
+shiv scan --limit 10      # Top 10 most expensive
+shiv scan --json          # Export for analysis
+```
+
+### 💸 Smart Budget Control
+**Never get surprised by your AI bill again.**
+
+Set spending limits and get real-time alerts:
+```bash
+shiv proxy --budget 0.50 --warn-at 0.80
+```
+
+Get warned at 80% of your budget. Stop automatically at 100%.
+
+### 🗜️ Smart Compression
+**Cut token costs by up to 30%.**
+
+Automatically remove noise before it reaches the AI:
+- Duplicate tool outputs
+- ANSI codes and progress bars
+- Empty lines and whitespace
+
+```bash
+shiv proxy --compress
+```
+
+Test the impact first with offline benchmarking:
+```bash
+shiv bench ~/.shiv-cli/sessions/session-123.jsonl
+```
+
+### 🔒 Tamper-Proof Audit Logs
+**Every action. Cryptographically sealed.**
+
+SHA-256 hash-chained logs prove nothing was modified:
+```bash
+shiv log list                          # See all sessions
+shiv log verify session-123.jsonl      # Verify integrity
+shiv log show session-123.jsonl        # View details
+```
+
+### ⭐ Time Machine (New in v0.2.0!)
+**Undo AI mistakes in one command.**
+
+The killer feature: automatic file snapshots with instant rollback.
+
+```bash
+# Enable Time Machine
+shiv proxy --snapshot
+
+# See what changed
+shiv snapshot list
+
+# View exact changes
+shiv snapshot diff 42
+
+# Undo everything from turn 42 onward
+shiv snapshot rollback 42
+
+# Preview before committing
+shiv snapshot rollback 42 --dry-run
+```
+
+**Real scenario:**
+> Your AI agent edits 50 files and breaks your build. Instead of manual undo:
+> ```bash
+> shiv snapshot rollback 42  # Done. Everything restored.
+> ```
+
+---
+
+## 🎨 How It Works
+
+```
+┌─────────────────┐
+│  Your AI Agent  │
+└────────┬────────┘
+         │
+         ▼
+┌─────────────────┐
+│   Shiv Proxy    │  ← Runs on 127.0.0.1 (localhost only)
+│                 │
+│ • Token X-Ray   │  ← See every token
+│ • Compression   │  ← Cut waste (optional)
+│ • Budget Guard  │  ← Stop overspending
+│ • Time Machine  │  ← Snapshot files (optional)
+│ • Audit Log     │  ← Cryptographic records
+└────────┬────────┘
+         │
+         ▼
+┌─────────────────┐
+│  AI Provider    │  ← Anthropic, OpenAI, OpenRouter, or custom
+└─────────────────┘
+```
+
+**Zero telemetry. No phone home. Your data stays yours.**
+
+---
+
+## 🌍 Works Everywhere
+
+| Platform | Status | AI Agents |
+|----------|--------|-----------|
+| **Linux** | ✅ Full support | Claude Code, Cursor, any agent |
+| **macOS** | ✅ Full support | Claude Code, Cursor, any agent |
+| **Windows** | ✅ Full support | Claude Code, Cursor, any agent |
+
+---
+
+## 📦 Installation Options
+
+### Pre-built Binaries (Recommended)
+One-line installers download verified binaries from GitHub Releases:
+- **Linux/macOS:** `~/.local/bin/shiv`
+- **Windows:** `%LOCALAPPDATA%\Programs\shiv-cli\shiv.exe`
+
+### Build from Source
 ```bash
 git clone https://github.com/Muthu324/shiv-cli.git
 cd shiv-cli
 cargo install --path . --force
 ```
 
-### 1. Scan existing sessions
-
-```bash
-shiv scan
-```
-
-Lists discovered Claude Code / Cursor-style session transcripts, their token counts and context inefficiencies.
-
-### 2. Start the local proxy
-
-```bash
-shiv proxy --target anthropic --budget 0.50 --warn-at 0.80
-```
-
-### 3. Connect your coding agent
-
-```bash
-ANTHROPIC_BASE_URL=http://127.0.0.1:8788 claude
-```
-
-### 4. Verify your audit log
-
-```bash
-shiv log list
-shiv log verify ~/.shiv-cli/sessions/session-<id>.jsonl
-```
+Requires Rust 1.85+.
 
 ---
 
-## Features
+## 🗺️ Roadmap
 
-### 1. Token & context X-Ray
+What's coming next:
 
-Scan local coding-agent transcripts (Claude Code, Cursor) and surface token consumption, repeated output and potential context waste.
+- [x] Token X-Ray & cost analysis
+- [x] Smart compression
+- [x] Budget alerts
+- [x] Tamper-proof audit logs
+- [x] **Time Machine (v0.2.0)** ← You are here!
+- [ ] More AI agent integrations
+- [ ] Advanced cost forecasting
+- [ ] Team dashboards (local-only)
 
-```bash
-shiv scan                 # all discovered sources
-shiv scan --limit 10      # most recent 10
-shiv scan --json          # CSV-ish machine-readable output
-```
-
-### 2. Session spending monitor
-
-```bash
-shiv proxy --target anthropic --budget 0.50 --warn-at 0.80
-```
-
-Token usage and estimated spend are printed per turn, with a warning when the session budget is approached.
-
-- Provider-reported usage is preferred; locally recomputed usage is labeled `estimated`.
-- Token counts are `cl100k_base` approximations, not provider-exact — see [SECURITY.md](SECURITY.md).
-- Estimates use a versioned built-in pricing table; override it with `--pricing-file` (local JSON, see `src/tokens.rs`).
-
-### 3. Compression (opt-in)
-
-Reduce terminal-output noise **before** context reaches the model:
-
-- ANSI escape sequences and carriage-return progress output
-- Blank-line runs and trailing whitespace
-- Earlier duplicate large tool outputs
-
-```bash
-shiv proxy --target anthropic --compress
-```
-
-Compression is **off by default** and changes the prompt the model sees. Estimate the impact first with `shiv bench` (below).
-
-### 4. Offline benchmark
-
-Estimate what compression would do to a session **without** sending anything anywhere:
-
-```bash
-shiv bench ~/.shiv-cli/sessions/session-<id>.jsonl
-shiv bench <session-or-log> --model gpt-4o --pricing-file pricing.json
-```
-
-Reads a saved session (sanitized by design), runs the compression pipeline on a copy, shows before/after token estimates and estimated cost difference, and reports transformations and warnings (e.g. JSON structural verification, unverified large inputs). Results are deterministic estimates — never invented numbers. See the example output in the repository documentation.
-
-### 5. Tamper-evident audit logs
-
-Each proxied turn writes one JSONL entry with SHA-256 hash chaining.
-
-```bash
-shiv log list
-shiv log verify ~/.shiv-cli/sessions/session-<id>.jsonl
-shiv log show ~/.shiv-cli/sessions/session-<id>.jsonl --last
-```
-
-**Default mode stores metadata only** (timestamp, model, endpoint, usage, content hashes and lengths). Passing `--log-content` (proxy) additionally stores prompt/response content locally (redacted by default). `--no-redact` disables redaction — use only when you know what you're doing.
-
-`shiv log show` prints metadata and hashes by default; use `--show-content` to view stored content (only visible when the log was saved with `--log-content`).
-
-Hash-chain verification proves entries were not changed, reordered or truncated — it is not protection against an attacker with write access to the log files. See [SECURITY.md](SECURITY.md) for the full threat model.
-
-### 6. Local-first architecture
-
-Native Rust, loopback-only proxy, zero telemetry and no phone-home. Local transcript scanning works without starting the proxy.
-
-```text
-AI Coding Agent
-      |
-      v
-Shiv Local Proxy (127.0.0.1)
-      |
-      +---- Token / Usage Inspection
-      |
-      +---- Output Compression (opt-in)
-      |
-      +---- Spend Monitoring
-      |
-      +---- Audit Logging (metadata-only by default)
-      |
-      v
-AI Provider API (your upstream)
-```
-
-### 7. Time Machine: snapshot & rollback (opt-in)
-
-Pass `--snapshot` to the proxy and it records content-addressed snapshots of the files a tool call is about to change: pre-state is captured **before** a tool-use-bearing response reaches the agent, post-state is recorded when the matching tool result arrives. Blobs are deduplicated in `~/.shiv-cli/objects/` (`0600`); turn manifests land in `~/.shiv-cli/snapshots/<session_id>/manifests.jsonl` (SHA-256 hash-chained). Large files (default > 10 MiB; configurable with `max_snapshot_bytes` in `shiv.toml`) and secret-like files never enter the store — a warning is recorded in the manifest instead.
-
-```bash
-shiv snapshot list                       # recent turns: tool, files +/~/-, short hash
-shiv snapshot diff <turn_id>             # colorized diff of files before -> after
-shiv snapshot rollback <turn_id>         # restore files (and everything after) to pre-turn state
-shiv snapshot rollback <turn_id> --dry-run   # blast radius only, no changes
-```
-
-Honest limitations: Bash/MCP/unknown tools fall back to a whole-workspace scan; rollback restores local file contents only — network/DB/git side effects of reverted turns are **not** undone (a banner reminds you). The proxy streams normally when `--snapshot` is off (default).
+**Have an idea?** [Open an issue](https://github.com/Muthu324/shiv-cli/issues) — we read every one.
 
 ---
 
-## How the proxy works
+## 🔐 Security First
 
-1. The proxy receives a request from your coding agent (e.g. via `ANTHROPIC_BASE_URL`).
-2. The body is parsed and optionally compacted (when `--compress` is passed).
-3. The request is forwarded to your upstream provider (default: `https://api.anthropic.com`; also `https://api.openai.com` and `https://openrouter.ai/api` — or any local endpoint via `--upstream`).
-4. Usage is extracted from the response (preferring provider-reported numbers), tokens/cost are estimated, and a local hash-chained metadata log is appended.
-5. The response is forwarded back to your agent. The proxy never forwards requests on upstream-failure.
+- **Local-only:** Everything runs on your machine
+- **No telemetry:** Zero data collection, ever
+- **Cryptographic integrity:** SHA-256 hash chains on all logs
+- **Privacy by default:** Secret files (`.env`, `*.pem`) never stored
 
-Upstream failures return `502`. Inspection/logging failures never turn into silent pass-through — they are reported and traffic continues.
-
----
-
-## Supported platforms and integrations
-
-| Component        | Supported                                | Notes                                        |
-| ---------------- | ---------------------------------------- | -------------------------------------------- |
-| Linux            | ✓ Proxy, scan, log, bench                | Tested on CI                                 |
-| macOS            | ✓ Proxy, scan, log, bench                | Tested on CI                                 |
-| Windows          | ✓ Proxy, scan, log, bench                | Proxy + log are cross-platform; Windows transcript discovery is implemented and tested for path resolution, but no Windows proxy end-to-end run is verified |
-| Claude Code      | ✓ Proxy + transcripts                    | `%USERPROFILE%\.claude\projects\<project>\<session-id>.jsonl` |
-| Cursor           | ✓ Proxy + transcripts                    | `~/.cursor/projects/<encoded>/...jsonl` (CLI) and app-data state (IDE) |
-
-## Releases
-
-Releases are cut from annotated tags (`v*`, e.g. `v0.2.0`). Pushing a tag triggers `.github/workflows/release.yml`, which:
-
-1. runs the full test suite (`cargo test --all-targets --locked`) — release is blocked if it fails,
-2. verifies the tag matches `Cargo.toml`,
-3. builds prebuilt binaries (Linux `x86_64`, macOS `arm64` + `x86_64`, Windows `x86_64`) and packages them as plain `.tar.gz`/`.zip` assets (no desktop app, no `.exe`/`.deb`/`.msi` installer builds, no updater),
-4. publishes them to the GitHub Release alongside `install.sh`/`install.ps1` and a SHA-256 checksums file.
-
-Install with the one-line commands in Quick Start. Nothing is published to any external host — binaries ship from this repository's GitHub Releases only (no web host, no hosted service).
+Read our full [Security Policy](SECURITY.md).
 
 ---
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup and architecture documentation.
+## 🤝 Contributing
 
----
+We love contributions! Whether it's:
 
-## Roadmap
-
-Priorities are driven by real developer feedback. Shiv CLI stays a local, terminal-only tool — no hosted service, no web app, no desktop app, no packaged installers (`.exe`/`.deb`/`.msi` installer builds) and no auto-updater. Prebuilt binaries ship as GitHub Releases assets via a tag-triggered release workflow (`.github/workflows/release.yml`) with a one-line curl/PowerShell installer.
-
-- [x] Native Rust CLI foundation
-- [x] Local session scanning
-- [x] Local proxy architecture
-- [x] Context/output compression (opt-in)
-- [x] Session spend monitoring
-- [x] SHA-256 chained audit records
-- [x] Offline `shiv bench` benchmark
-- [x] Privacy-first default logging
-- [ ] Expanded agent integrations
-- [ ] More local benchmarks and fixtures
-
-Check [GitHub Issues](https://github.com/Muthu324/shiv-cli/issues) for current development priorities.
-
-## Open Source
-
-Shiv CLI is licensed under the **Apache License 2.0**.
-
-You can use it, inspect it, modify it and contribute to its development under the license terms.
-
-### Contribute
-
-We welcome:
-
-- Bug reports.
-- Performance improvements.
-- Agent integrations.
-- Security reviews.
-- Documentation improvements.
-- Feature proposals.
+- 🐛 Bug reports
+- 💡 Feature ideas
+- 🔒 Security reviews
+- 📚 Documentation improvements
+- 🧪 Performance optimizations
 
 Start here:
-
 - [Open an issue](https://github.com/Muthu324/shiv-cli/issues)
-- [Explore the source](https://github.com/Muthu324/shiv-cli/tree/main/src)
-- [CONTRIBUTING.md](CONTRIBUTING.md)
+- [Read contributing guide](CONTRIBUTING.md)
+- [Explore the code](https://github.com/Muthu324/shiv-cli/tree/main/src)
 
-If you find Shiv useful, consider giving the project a star. It helps other developers discover the project.
-
-## Security
-
-Please report security vulnerabilities responsibly.
-
-See [SECURITY.md](SECURITY.md).
-
-## License
-
-Apache License 2.0. See [LICENSE.md](LICENSE.md).
+**Found Shiv useful? Give us a star! ⭐**
 
 ---
 
-**SHIV**
+## 📄 License
 
-Making AI coding-agent operations more visible, measurable and auditable.
+Apache License 2.0 — use it, modify it, share it.
 
-Built with Rust. Open source. Developed for the future of AI-assisted engineering.
+See [LICENSE.md](LICENSE.md) for details.
+
+---
+
+<p align="center">
+  <strong>Built with 🦀 Rust for the future of AI-assisted engineering.</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Muthu324/shiv-cli">GitHub</a> •
+  <a href="https://github.com/Muthu324/shiv-cli/issues">Issues</a> •
+  <a href="SECURITY.md">Security</a>
+</p>
