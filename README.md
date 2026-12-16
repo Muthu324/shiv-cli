@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/Demo.mp4" alt="Shiv CLI Demo" width="100%">
+  <img src="assets/Demo2.mp4" alt="Shiv CLI Demo" width="100%">
 </p>
 
 <p align="center">
