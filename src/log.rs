@@ -69,7 +69,7 @@ pub fn sha256_hex(data: &[u8]) -> String {
     hex::encode(hasher.finalize())
 }
 
-fn now_epoch() -> u64 {
+pub fn now_epoch() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
@@ -77,15 +77,83 @@ fn now_epoch() -> u64 {
 }
 
 fn default_hash_version() -> u8 {
-    1
+    3
+}
+
+/// Status of a staged action (Phase 1 placeholder until Phases 2-4 exist).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ActionStatus {
+    /// Action is held pending approval.
+    Held,
+    /// Action was approved and executed.
+    Approved,
+    /// Action was dropped/discarded.
+    Dropped,
+}
+
+impl std::fmt::Display for ActionStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Held => write!(f, "held"),
+            Self::Approved => write!(f, "approved"),
+            Self::Dropped => write!(f, "dropped"),
+        }
+    }
+}
+
+/// Kind of staged action.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub enum ActionKind {
+    /// SQL statement (INSERT, UPDATE, DELETE, etc.)
+    Sql { statement: String },
+    /// HTTP mutation (POST, PUT, PATCH, DELETE)
+    Http {
+        method: String,
+        url: String,
+    },
+    /// Generic action (for future extension).
+    Other { description: String },
+}
+
+impl std::fmt::Display for ActionKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Sql { statement } => write!(f, "SQL: {statement}"),
+            Self::Http { method, url } => write!(f, "{method} {url}"),
+            Self::Other { description } => write!(f, "{description}"),
+        }
+    }
+}
+
+/// A staged action event recorded in the log (v3+).
+///
+/// Phases 2-4 will populate this with real dry-run results. Phase 1 provides
+/// a staged-event helper so scripts/demo_near_miss.sh can produce receipts
+/// before the full pipeline exists.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ActionEvent {
+    /// Unique action id (short uuid or sequential).
+    pub id: String,
+    /// What kind of action this is.
+    pub kind: ActionKind,
+    /// Redacted summary for display.
+    pub summary: String,
+    /// Number of rows that would be affected (0 if unknown).
+    pub affected_count: u64,
+    /// Current status.
+    pub status: ActionStatus,
+    /// SHA-256 of the original (unredacted) action payload for integrity.
+    pub payload_hash: String,
+    /// Timestamp epoch seconds.
+    pub timestamp: u64,
 }
 
 /// One entry in a SHA-256 hash-chained session log.
 ///
-/// Privacy model (v2): prompt/response content is stored ONLY when the proxy
-/// was started with `--log-content`; otherwise the content is hashed and the
-/// entry carries only metadata + hashes. Entries keep backward compatibility
-/// with v1 logs (`hash_version` absent / 1): v1 entries always stored content.
+/// Privacy model (v3): supports staged action events (Phase 1) alongside
+/// regular LLM turns. v2 entries (metadata-first) and v1 entries (content
+/// always stored) remain backward-compatible.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionLogEntry {
     pub index: u64,
@@ -124,16 +192,21 @@ pub struct SessionLogEntry {
     pub prev_hash: String,
     pub entry_hash: String,
     /// Log-format version. 1 = original layout (content always stored),
-    /// 2 = metadata-first layout (content optional).
+    /// 2 = metadata-first layout (content optional), 3 = adds action_events.
     #[serde(default = "default_hash_version")]
     pub hash_version: u8,
+    /// Staged action events (Phase 1+). Empty for v1/v2 entries.
+    #[serde(default)]
+    pub action_events: Vec<ActionEvent>,
 }
 
 impl SessionLogEntry {
     /// Format-versioned integrity hash. v1 preserves the original algorithm so
     /// existing valid logs still verify.
     pub fn compute_hash(&self) -> String {
-        if self.hash_version >= 2 {
+        if self.hash_version >= 3 {
+            self.compute_hash_v3()
+        } else if self.hash_version >= 2 {
             self.compute_hash_v2()
         } else {
             self.compute_hash_v1()
@@ -217,6 +290,55 @@ impl SessionLogEntry {
         h.update(self.prev_hash.as_bytes());
         hex::encode(h.finalize())
     }
+
+    /// v3 integrity hash: covers all v2 fields plus action_events.
+    fn compute_hash_v3(&self) -> String {
+        let mut h = Sha256::new();
+        h.update(b"shiv-cli-log-v3|");
+        h.update([self.hash_version]);
+        h.update(self.index.to_le_bytes());
+        h.update(b"|");
+        h.update(self.timestamp_epoch.to_le_bytes());
+        h.update(b"|");
+        h.update(self.provider.as_bytes());
+        h.update(b"|");
+        h.update(self.endpoint.as_bytes());
+        h.update(b"|");
+        h.update(self.model.as_bytes());
+        h.update(b"|");
+        h.update(self.prompt_sha256.as_bytes());
+        h.update(b"|");
+        h.update(self.prompt_chars.to_le_bytes());
+        h.update(b"|");
+        h.update(self.response_sha256.as_bytes());
+        h.update(b"|");
+        h.update(self.response_chars.to_le_bytes());
+        h.update(b"|");
+        h.update(self.input_tokens.to_le_bytes());
+        h.update(b"|");
+        h.update(self.cache_read_tokens.to_le_bytes());
+        h.update(b"|");
+        h.update(self.cache_creation_tokens.to_le_bytes());
+        h.update(b"|");
+        h.update(self.output_tokens.to_le_bytes());
+        h.update(b"|");
+        h.update(self.bloat_tokens.to_le_bytes());
+        h.update(b"|");
+        h.update(self.saved_tokens.to_le_bytes());
+        h.update(b"|");
+        h.update(format!("{:.8}", self.estimated_usd).as_bytes());
+        h.update(b"|");
+        h.update([self.content_saved as u8]);
+        h.update(b"|");
+        h.update(self.usage_source.as_bytes());
+        h.update(b"|");
+        // Hash action_events as a JSON array
+        let actions_json = serde_json::to_string(&self.action_events).unwrap_or_default();
+        h.update(actions_json.as_bytes());
+        h.update(b"|");
+        h.update(self.prev_hash.as_bytes());
+        hex::encode(h.finalize())
+    }
 }
 
 /// Options controlling what is stored in a session log.
@@ -250,6 +372,8 @@ pub struct LogRecordInput<'a> {
     pub estimated_usd: f64,
     /// "provider" (reported), "estimated" (recomputed), or "partial" (only part reported).
     pub usage_source: &'a str,
+    /// Optional staged action events (Phase 1+). Empty for regular LLM turns.
+    pub action_events: Vec<ActionEvent>,
 }
 
 /// Append-only local JSONL logger with SHA-256 hash chaining per turn.
@@ -370,7 +494,8 @@ impl SessionLogger {
             estimated_usd: input.estimated_usd,
             prev_hash: self.last_hash.clone(),
             entry_hash: String::new(),
-            hash_version: 2,
+            hash_version: 3,
+            action_events: input.action_events.clone(),
         };
         entry.entry_hash = entry.compute_hash();
 
@@ -468,6 +593,53 @@ pub fn default_sessions_dir() -> PathBuf {
         .or_else(|_| std::env::var("USERPROFILE"))
         .unwrap_or_else(|_| ".".to_string());
     PathBuf::from(home).join(".shiv-cli").join("sessions")
+}
+
+/// Helper to create a staged action event for testing/demo purposes.
+///
+/// This allows scripts/demo_near_miss.sh to produce receipts before Phases 2-4
+/// (Postgres dry-run, HTTP hold queue, approve/drop) exist.
+pub fn staged_event(
+    id: &str,
+    kind: ActionKind,
+    summary: &str,
+    affected_count: u64,
+    status: ActionStatus,
+) -> ActionEvent {
+    let payload = match &kind {
+        ActionKind::Sql { statement } => statement.clone(),
+        ActionKind::Http { method, url } => format!("{method} {url}"),
+        ActionKind::Other { description } => description.clone(),
+    };
+    let payload_hash = sha256_hex(payload.as_bytes());
+    ActionEvent {
+        id: id.to_string(),
+        kind,
+        summary: redact_secrets(summary),
+        affected_count,
+        status,
+        payload_hash,
+        timestamp: now_epoch(),
+    }
+}
+
+/// Compute a separate hash chain over redacted action events for receipt verification.
+///
+/// This produces an "internally consistent" chain that proves the redacted events
+/// haven't been tampered with, without revealing the original payloads.
+pub fn compute_redacted_action_chain(events: &[ActionEvent]) -> String {
+    let mut h = Sha256::new();
+    h.update(b"shiv-cli-redacted-chain|");
+    let mut prev = "GENESIS".to_string();
+    for event in events {
+        h.update(prev.as_bytes());
+        h.update(b"|");
+        let event_json = serde_json::to_string(event).unwrap_or_default();
+        h.update(event_json.as_bytes());
+        h.update(b"|");
+        prev = hex::encode(h.finalize_reset());
+    }
+    prev
 }
 
 #[cfg(test)]
