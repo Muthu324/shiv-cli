@@ -42,6 +42,42 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo test --all-targets --locked
 
+  # Integration tests with real Postgres (Phase 2)
+  integration-tests:
+    name: integration tests (Postgres)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: shiv_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      SHIV_TEST_PG_URL: "postgres://postgres:postgres@localhost:5432/shiv_test"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --all-targets --features integration-tests --locked -- --ignored
+
+  # HTTP hold queue integration tests (Phase 3/4)
+  http-integration-tests:
+    name: HTTP hold queue integration tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --test http_hold_queue --features integration-tests --locked -- --ignored
+
   # Prebuilt cargo-audit binaries — no Rust toolchain required.
   # macOS/Linux: fetch via curl; Windows: fetch via PowerShell.
   audit:
