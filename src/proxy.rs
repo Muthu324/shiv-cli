@@ -59,18 +59,6 @@ pub struct ProxyConfig {
     /// Timeout in seconds for held mutations.
     pub queue_timeout: u64,
 }
-    pub snapshot: bool,
-    /// Per-file size cap for snapshotting (from shiv.toml).
-    pub snapshot_max_bytes: u64,
-    /// Enable HTTP mutation hold queue (Phase 3).
-    pub hold_queue: bool,
-    /// Path to the SQLite queue database.
-    pub queue_db_path: PathBuf,
-    /// Allowed hosts for the hold queue (empty means all allowed).
-    pub queue_allowlist: Vec<String>,
-    /// Timeout in seconds for held requests.
-    pub queue_timeout: u64,
-}
 
 struct ProxyState {
     config: ProxyConfig,
