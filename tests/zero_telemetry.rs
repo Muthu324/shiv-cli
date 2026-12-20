@@ -5,9 +5,9 @@
 
 #![cfg(feature = "integration-tests")]
 
-use axum::{routing::post, Json, Router};
-use serde_json::{json, Value};
-use shiv_cli::proxy::{run_proxy, ProxyConfig};
+use axum::{Json, Router, routing::post};
+use serde_json::{Value, json};
+use shiv_cli::proxy::{ProxyConfig, run_proxy};
 use shiv_cli::tokens::PricingTable;
 use std::collections::HashSet;
 use std::net::SocketAddr;
@@ -125,7 +125,11 @@ async fn test_zero_telemetry() {
 
     // Verify: Only the mock upstream received a connection
     let connections = tracker.lock().await;
-    assert_eq!(connections.connections.len(), 1, "Expected exactly 1 connection (to mock upstream)");
+    assert_eq!(
+        connections.connections.len(),
+        1,
+        "Expected exactly 1 connection (to mock upstream)"
+    );
     assert!(
         connections.connections.contains("mock-upstream"),
         "Connection should be to mock upstream"
