@@ -1,6 +1,7 @@
 use crate::budget::{SpendTracker, TurnUsage};
 use crate::compress::compress_api_payload;
 use crate::log::{LogRecordInput, LoggerOptions, SessionLogger};
+use crate::queue::{HoldQueue, QueueConfig, RequestStatus};
 use crate::snapshot::{self, PendingTurn};
 use crate::tokens::{PricingTable, TOKEN_ESTIMATOR_LABEL, count_tokens};
 use crate::xray::analyze_request_bloat;
@@ -18,7 +19,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 const MAX_BODY_BYTES: usize = 32 * 1024 * 1024; // 32 MiB for large Claude Code / Cursor contexts
 const MAX_TAPPED_RESPONSE_BYTES: usize = 2 * 1024 * 1024; // fallback JSON parse only; bounded
@@ -51,6 +52,12 @@ pub struct ProxyConfig {
     pub snapshot: bool,
     /// Per-file size cap for snapshotting (from shiv.toml).
     pub snapshot_max_bytes: u64,
+    /// Enable HTTP mutation hold queue (Phase 3).
+    pub hold_queue: bool,
+    /// Path to the hold queue SQLite database.
+    pub queue_db_path: PathBuf,
+    /// Timeout in seconds for held mutations.
+    pub queue_timeout: u64,
 }
 
 struct ProxyState {
@@ -62,6 +69,8 @@ struct ProxyState {
     pending_turns: Mutex<Vec<PendingTurn>>,
     /// Monotonic turn counter for the current session (starts at 0).
     next_turn_id: Mutex<u64>,
+    /// HTTP mutation hold queue (Phase 3).
+    queue: Arc<Mutex<Option<HoldQueue>>>,
 }
 
 /// A single response parser shared by the streaming path and the non-streaming fallback.
@@ -380,6 +389,18 @@ pub async fn run_proxy(config: ProxyConfig) -> Result<()> {
     let active_log_path = logger.path().to_path_buf();
     let tracker = SpendTracker::new(config.budget_usd, config.warn_ratio, config.pricing.clone());
 
+    // Initialize hold queue if enabled
+    let queue = if config.hold_queue {
+        let q = HoldQueue::open(QueueConfig {
+            db_path: config.queue_db_path.clone(),
+            allowlist: config.queue_allowlist.clone(),
+            timeout: config.queue_timeout,
+        })?;
+        Some(q)
+    } else {
+        None
+    };
+
     let state = Arc::new(ProxyState {
         config: config.clone(),
         client,
@@ -387,6 +408,7 @@ pub async fn run_proxy(config: ProxyConfig) -> Result<()> {
         logger: Mutex::new(logger),
         pending_turns: Mutex::new(Vec::new()),
         next_turn_id: Mutex::new(0),
+        queue: Arc::new(Mutex::new(queue)),
     });
 
     let app = Router::new()
@@ -397,7 +419,7 @@ pub async fn run_proxy(config: ProxyConfig) -> Result<()> {
     let addr = SocketAddr::from(([127, 0, 0, 1], config.port));
     let listener = tokio::net::TcpListener::bind(addr).await?;
 
-    println!("\x1b[1;33m</> SHIV-CLI v2.0 · LOCAL X-RAY & OPTIONAL COMPRESSION PROXY\x1b[0m");
+    println!("\x1b[1;33m</> SHIV-CLI v0.2.1 · LOCAL X-RAY & OPTIONAL COMPRESSION PROXY\x1b[0m");
     println!("  Listening   : http://{addr}  (loopback-only)");
     println!("  Upstream    : {}", config.upstream);
     println!(
@@ -438,6 +460,8 @@ pub async fn run_proxy(config: ProxyConfig) -> Result<()> {
             snapshot::store_root().join("objects").display(),
             config.session_id
         );
+        println!("               ⚠️  EXPERIMENTAL: This feature is under active development.");
+        println!("               Side effects from Bash/MCP cannot be fully rolled back.");
     }
     println!();
     println!("  Point Claude Code : ANTHROPIC_BASE_URL=http://{addr} claude");
@@ -586,6 +610,29 @@ fn capture_post_state(state: &Arc<ProxyState>, ids: &[String]) {
     }
 }
 
+/// Check if an HTTP method is a mutation that should be held in the queue.
+fn is_mutation_method(method: &Method) -> bool {
+    matches!(method, Method::POST | Method::PUT | Method::PATCH | Method::DELETE)
+}
+
+/// Convert headers to JSON string for storage.
+/// Sensitive headers (authorization, x-api-key, cookie) are redacted.
+pub fn headers_to_json(headers: &HeaderMap) -> String {
+    let mut map = serde_json::Map::new();
+    for (name, value) in headers {
+        if let Ok(v) = value.to_str() {
+            // Redact sensitive headers
+            let lower = name.as_str().to_lowercase();
+            if lower.contains("authorization") || lower.contains("cookie") || lower.contains("token") {
+                map.insert(name.to_string(), serde_json::Value::String("[REDACTED]".to_string()));
+            } else {
+                map.insert(name.to_string(), serde_json::Value::String(v.to_string()));
+            }
+        }
+    }
+    serde_json::to_string(&map).unwrap_or_else(|_| "{}".to_string())
+}
+
 async fn handle_proxy_request(
     State(state): State<Arc<ProxyState>>,
     method: Method,
@@ -658,6 +705,155 @@ async fn handle_proxy_request(
             return (StatusCode::BAD_REQUEST, format!("Invalid HTTP method: {e}")).into_response();
         }
     };
+
+    // Phase 3: Hold mutations in queue until approved/dropped
+    let queue = state.queue.lock().expect("queue mutex");
+    if let Some(ref q) = *queue {
+        if is_mutation_method(&req_method) {
+            // Extract host from headers or URI
+            let host = headers
+                .get("host")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("unknown")
+                .to_string();
+
+            // Hash the body
+            let body_hash = crate::log::sha256_hex(&body);
+
+            // Preview (first 256 chars, redacted)
+            let body_preview = String::from_utf8_lossy(&body)
+                .chars()
+                .take(256)
+                .collect::<String>();
+            let body_preview_redacted = crate::log::redact_secrets(&body_preview);
+
+            // Check for idempotency key
+            let idempotency_key = headers
+                .get("idempotency-key")
+                .and_then(|v| v.to_str().ok())
+                .map(|s| s.to_string());
+
+            // Enqueue the request
+            let headers_json = headers_to_json(&headers);
+            match q.enqueue(
+                req_method.as_str(),
+                &host,
+                path_and_query,
+                &headers_json,
+                &body_hash,
+                &body_preview_redacted,
+                idempotency_key.as_deref(),
+            ) {
+                Ok(request_id) => {
+                    drop(queue); // Release mutex before waiting
+
+                    println!(
+                        "\x1b[33m[shiv queue] mutation held: {} {}{} (id: {})\x1b[0m",
+                        req_method, host, path_and_query, request_id
+                    );
+
+                    // Wait for approval/drop with timeout
+                    let (tx, rx) = oneshot::channel::<Result<(StatusCode, Vec<u8>, HeaderMap)>>();
+
+                    // Spawn a task to poll the queue for approval
+                    let queue_clone = state.queue.clone();
+                    let request_id_clone = request_id.clone();
+                    let timeout_secs = state.config.queue_timeout;
+
+                    tokio::spawn(async move {
+                        let start = std::time::Instant::now();
+                        loop {
+                            if start.elapsed() > Duration::from_secs(timeout_secs) {
+                                let _ = tx.send(Err(anyhow::anyhow!("timeout waiting for approval")));
+                                return;
+                            }
+
+                            // Check if request was approved/dropped
+                            let q = queue_clone.lock().expect("queue mutex");
+                            if let Some(ref queue) = *q {
+                                if let Ok(Some(req)) = queue.get_pending(&request_id_clone) {
+                                    if req.status == RequestStatus::Approved {
+                                        // Execute the request
+                                        let client = reqwest::Client::new();
+                                        let url = format!("https://{}{}", req.host, req.path);
+
+                                        let resp = match req.method.as_str() {
+                                            "GET" => client.get(&url).send().await,
+                                            "POST" => client.post(&url).send().await,
+                                            "PUT" => client.put(&url).send().await,
+                                            "PATCH" => client.patch(&url).send().await,
+                                            "DELETE" => client.delete(&url).send().await,
+                                            _ => {
+                                                let _ = tx.send(Err(anyhow::anyhow!("unsupported method")));
+                                                return;
+                                            }
+                                        };
+
+                                        match resp {
+                                            Ok(r) => {
+                                                let status = r.status();
+                                                let resp_headers = r.headers().clone();
+                                                let resp_bytes = r.bytes().await.unwrap_or_default();
+                                                let _ = tx.send(Ok((status, resp_bytes.to_vec(), resp_headers)));
+                                            }
+                                            Err(e) => {
+                                                let _ = tx.send(Err(anyhow::anyhow!("execution failed: {}", e)));
+                                            }
+                                        }
+                                        return;
+                                    } else if req.status == RequestStatus::Dropped {
+                                        let _ = tx.send(Err(anyhow::anyhow!("request dropped")));
+                                        return;
+                                    }
+                                }
+                            }
+                            drop(q);
+
+                            tokio::time::sleep(Duration::from_millis(500)).await;
+                        }
+                    });
+
+                    // Wait for the result
+                    match tokio::time::timeout(Duration::from_secs(state.config.queue_timeout), rx).await {
+                        Ok(Ok(Ok((status, resp_bytes, resp_headers)))) => {
+                            println!(
+                                "\x1b[90m[shiv queue] mutation approved and executed: {}\x1b[0m",
+                                request_id
+                            );
+                            let mut response = Response::new(Body::from(resp_bytes));
+                            *response.status_mut() = status;
+                            *response.headers_mut() = resp_headers;
+                            return response;
+                        }
+                        Ok(Ok(Err(e))) => {
+                            println!(
+                                "\x1b[31m[shiv queue] mutation execution failed: {}\x1b[0m",
+                                e
+                            );
+                            return (StatusCode::BAD_GATEWAY, format!("Execution failed: {e}")).into_response();
+                        }
+                        Ok(Err(_)) | Err(_) => {
+                            println!(
+                                "\x1b[31m[shiv queue] mutation timeout or dropped: {}\x1b[0m",
+                                request_id
+                            );
+                            return (
+                                StatusCode::REQUEST_TIMEOUT,
+                                format!("Request held for {}s without approval", state.config.queue_timeout),
+                            )
+                                .into_response();
+                        }
+                    }
+                }
+                Err(e) => {
+                    drop(queue);
+                    println!("\x1b[31m[shiv queue] failed to enqueue: {}\x1b[0m", e);
+                    return (StatusCode::BAD_REQUEST, format!("Queue error: {e}")).into_response();
+                }
+            }
+        }
+    }
+    drop(queue);
 
     let mut req_builder = state.client.request(req_method, &target_url);
     for (name, val) in &headers {
@@ -923,6 +1119,7 @@ async fn handle_proxy_request(
                     saved_tokens,
                     estimated_usd: turn_usd,
                     usage_source,
+                    action_events: Vec::new(),
                 })
             };
 
