@@ -1,51 +1,36 @@
-<h1 align="center"> SHIV-CLI</h1>
+# SHIV-CLI
 
-<p align="center">
-  <strong>Your AI Coding Agent's Time Machine</strong>
-</p>
+**See every token. Cap every cost. Prove every action.**
 
-<p align="center">
-  <em>See every token. Control every cost. Undo any mistake.</em>
-</p>
+Local proxy for AI coding agents. Token X-ray, budget guard, compression, SHA-256 audit logs.
 
-<p align="center">
+<div align="center">
   <a href="LICENSE.md">
-    <img src="https://img.shields.io/github/license/Muthu324/shiv-cli?style=for-the-badge" alt="License">
+    <img src="https://img.shields.io/github/license/Muthu324/shiv-cli?style=flat-square" alt="License">
   </a>
-  <img src="https://img.shields.io/github/v/release/Muthu324/shiv-cli?style=for-the-badge&label=Version" alt="Latest Release">
-  <img src="https://img.shields.io/badge/Built%20with-Rust-orange?style=for-the-badge&logo=rust&logoColor=white" alt="Built with Rust">
-  <a href="https://github.com/Muthu324/shiv-cli/stargazers">
-    <img src="https://img.shields.io/github/stars/Muthu324/shiv-cli?style=for-the-badge" alt="GitHub Stars">
-  </a>
-</p>
-
- <div align="center">
-  <video src="https://github.com/user-attachments/assets/89573177-42e9-4726-aaf7-2912d359d109" controls width="300"></video>
+  <img src="https://img.shields.io/github/v/release/Muthu324/shiv-cli?style=flat-square&label=Version" alt="Latest Release">
+  <img src="https://img.shields.io/badge/Built%20with-Rust-orange?style=flat-square&logo=rust&logoColor=white" alt="Built with Rust">
 </div>
-
-<p align="center">
-  <strong>⭐ Star this repo to support the project!</strong>
-</p>
 
 ---
 
-## 🎯 Why Shiv?
+## What It Does
 
-**AI coding agents are powerful. But they're also expensive and unpredictable.**
+Shiv gives you three things:
 
-Shiv gives you three superpowers:
+1. **Visibility** — See exactly what your agent is sending, token by token. Run `shiv scan` to analyze existing sessions.
 
-1. **👁️ Full Visibility** — See exactly what your agent is doing, token by token
-2. **💰 Cost Control** — Set budgets, get alerts, never overspend again
-3. **⏰ Time Travel** — Undo any AI mistake with one command
+2. **Cost control** — Set budgets, get alerts before you overspend, and optionally compress context to reduce token waste.
+
+3. **Audit** — SHA-256 hash-chained logs prove nothing was modified. Every request is cryptographically sealed.
 
 **100% local. Zero telemetry. Your data never leaves your machine.**
 
 ---
 
-## ⚡ Quick Start
+## Quick Start
 
-### One-Line Install
+### Install
 
 **Linux / macOS:**
 ```bash
@@ -57,28 +42,63 @@ curl -fsSL https://github.com/Muthu324/shiv-cli/releases/latest/download/install
 irm https://github.com/Muthu324/shiv-cli/releases/latest/download/install.ps1 | iex
 ```
 
-### Start Using in 60 Seconds
+**From source:**
+```bash
+cargo install shiv-cli
+```
+
+Or:
+```bash
+git clone https://github.com/Muthu324/shiv-cli.git
+cd shiv-cli
+cargo install --path .
+```
+
+### 1. Scan your existing sessions (read-only, no network)
 
 ```bash
-# 1. Scan your existing sessions
-shiv scan
+shiv scan                 # Analyze all sessions
+shiv scan --limit 10      # Top 10 most expensive
+shiv scan --json          # Export for analysis
+```
 
-# 2. Start the proxy with a $0.50 budget
+This never touches the network or live traffic. It reads your existing session logs.
+
+### 2. Start the proxy with a budget
+
+```bash
 shiv proxy --target anthropic --budget 0.50
+```
 
-# 3. Connect your AI agent
+Get warned at 80% of your budget. Stop automatically at 100%.
+
+### 3. Connect your AI agent
+
+**Claude Code:**
+```bash
 ANTHROPIC_BASE_URL=http://127.0.0.1:8788 claude
+```
 
-# 4. Enable Time Machine (optional but recommended!)
-shiv proxy --target anthropic --snapshot
+**OpenAI / other agents:**
+```bash
+OPENAI_BASE_URL=http://127.0.0.1:8788/v1 <your-agent-command>
+```
+
+### 4. Verify your audit log
+
+```bash
+shiv log list                          # See all sessions
+shiv log verify session-123.jsonl      # Verify integrity
+shiv log show session-123.jsonl        # View details
 ```
 
 ---
 
-## 🚀 Features
+## Features
 
-### 🔍 Token X-Ray
-**See what your AI agent is really doing.**
+### Visibility: Token X-Ray
+
+See what your AI agent is really doing.
 
 Shiv scans your coding sessions and reveals:
 - Token consumption patterns
@@ -91,8 +111,9 @@ shiv scan --limit 10      # Top 10 most expensive
 shiv scan --json          # Export for analysis
 ```
 
-### 💸 Smart Budget Control
-**Never get surprised by your AI bill again.**
+### Cost Control: Smart Budget Guard
+
+Never get surprised by your AI bill again.
 
 Set spending limits and get real-time alerts:
 ```bash
@@ -101,10 +122,9 @@ shiv proxy --budget 0.50 --warn-at 0.80
 
 Get warned at 80% of your budget. Stop automatically at 100%.
 
-### 🗜️ Smart Compression
-**Cut token costs by up to 30%.**
+### Cost Control: Smart Compression (Optional)
 
-Automatically remove noise before it reaches the AI:
+Reduce token waste by removing noise before it reaches the AI:
 - Duplicate tool outputs
 - ANSI codes and progress bars
 - Empty lines and whitespace
@@ -113,13 +133,16 @@ Automatically remove noise before it reaches the AI:
 shiv proxy --compress
 ```
 
-Test the impact first with offline benchmarking:
+**Note:** Compression changes what the model sees. Test the impact with offline benchmarking:
 ```bash
-shiv bench ~/.shiv-cli/sessions/session-123.jsonl
+shiv bench fixtures/bench/sample-session.jsonl
 ```
 
-### 🔒 Tamper-Proof Audit Logs
-**Every action. Cryptographically sealed.**
+See `docs/benchmark.md` for measured results with the included fixtures.
+
+### Audit: Tamper-Proof Logs
+
+Every action. Cryptographically sealed.
 
 SHA-256 hash-chained logs prove nothing was modified:
 ```bash
@@ -128,37 +151,33 @@ shiv log verify session-123.jsonl      # Verify integrity
 shiv log show session-123.jsonl        # View details
 ```
 
-### ⭐ Time Machine (New in v0.2.0!)
-**Undo AI mistakes in one command.**
+### Experimental: Time Machine (File Snapshots)
 
-The killer feature: automatic file snapshots with instant rollback.
+**Status: Experimental. Use with caution.**
+
+Optional content-addressed file snapshots with rollback. Enable with `--snapshot`:
 
 ```bash
-# Enable Time Machine
 shiv proxy --snapshot
-
-# See what changed
-shiv snapshot list
-
-# View exact changes
-shiv snapshot diff 42
-
-# Undo everything from turn 42 onward
-shiv snapshot rollback 42
-
-# Preview before committing
-shiv snapshot rollback 42 --dry-run
 ```
 
-**Real scenario:**
-> Your AI agent edits 50 files and breaks your build. Instead of manual undo:
-> ```bash
-> shiv snapshot rollback 42  # Done. Everything restored.
-> ```
+See what changed:
+```bash
+shiv snapshot list
+shiv snapshot diff 42
+```
+
+Rollback (preview first):
+```bash
+shiv snapshot rollback 42 --dry-run
+shiv snapshot rollback 42
+```
+
+**Warning:** This feature cannot undo Bash/MCP side effects. Only file changes are tracked.
 
 ---
 
-## 🎨 How It Works
+## How It Works
 
 ```
 ┌─────────────────┐
@@ -170,10 +189,10 @@ shiv snapshot rollback 42 --dry-run
 │   Shiv Proxy    │  ← Runs on 127.0.0.1 (localhost only)
 │                 │
 │ • Token X-Ray   │  ← See every token
-│ • Compression   │  ← Cut waste (optional)
 │ • Budget Guard  │  ← Stop overspending
-│ • Time Machine  │  ← Snapshot files (optional)
+│ • Compression   │  ← Reduce waste (optional)
 │ • Audit Log     │  ← Cryptographic records
+│ • Snapshots     │  ← File rollback (experimental)
 └────────┬────────┘
          │
          ▼
@@ -182,86 +201,86 @@ shiv snapshot rollback 42 --dry-run
 └─────────────────┘
 ```
 
-**Zero telemetry. No phone home. Your data stays yours.**
-
 ---
 
-## 🌍 Works Everywhere
+## Security Claims and How They Are Tested
 
-| Platform | Status | AI Agents |
-|----------|--------|-----------|
-| **Linux** | ✅ Full support | Claude Code, Cursor, any agent |
-| **macOS** | ✅ Full support | Claude Code, Cursor, any agent |
-| **Windows** | ✅ Full support | Claude Code, Cursor, any agent |
+### Zero Telemetry
 
----
+**Claim:** Shiv never sends data outside your machine except to the configured AI provider.
 
-## 📦 Installation Options
+**Test:** Integration test `tests/zero_telemetry.rs` starts the proxy against a mock upstream and asserts that the only outbound connection is to the configured target host.
 
-### Pre-built Binaries (Recommended)
-One-line installers download verified binaries from GitHub Releases:
-- **Linux/macOS:** `~/.local/bin/shiv`
-- **Windows:** `%LOCALAPPDATA%\Programs\shiv-cli\shiv.exe`
-
-### Build from Source
+**Run it:**
 ```bash
-git clone https://github.com/Muthu324/shiv-cli.git
-cd shiv-cli
-cargo install --path . --force
+cargo test --test zero_telemetry --features integration-tests -- --ignored
 ```
 
-Requires Rust 1.85+.
+### No Credential Logging
+
+**Claim:** `x-api-key` and `Authorization` headers are never written to the audit log or snapshot storage.
+
+**Test:** Unit test `tests/no_credential_logging.rs` proves that sensitive headers are redacted before storage.
+
+**Run it:**
+```bash
+cargo test --test no_credential_logging
+```
+
+### Cryptographic Integrity
+
+**Claim:** SHA-256 hash chains prove logs were not modified.
+
+**Test:** `shiv log verify <file>` recomputes the hash chain and compares it to the stored value. Tampered logs fail verification.
+
+**Run it:**
+```bash
+shiv log verify session-123.jsonl
+```
 
 ---
 
-## 🗺️ Roadmap
+## Supported Agents
 
-What's coming next:
+| Agent | Status | Notes |
+|-------|--------|-------|
+| Claude Code | ✅ Tested | Set `ANTHROPIC_BASE_URL` |
+| OpenAI CLI | ✅ Tested | Set `OPENAI_BASE_URL` |
+| Cursor | ✅ Tested | Configure custom endpoint |
+| Other OpenAI-compatible agents | ⚠️ Untested | May work, but not verified |
 
-- [x] Token X-Ray & cost analysis
-- [x] Smart compression
-- [x] Budget alerts
-- [x] Tamper-proof audit logs
-- [x] **Time Machine (v0.2.0)** ← You are here!
-- [ ] More AI agent integrations
-- [ ] Advanced cost forecasting
-- [ ] Team dashboards (local-only)
-
-**Have an idea?** [Open an issue](https://github.com/Muthu324/shiv-cli/issues) — we read every one.
+**Note:** Agents must support custom base URLs. Agents that don't support `HTTP_PROXY`/`HTTPS_PROXY` cannot be proxied.
 
 ---
 
-## 🔐 Security First
+## Benchmark
 
-- **Local-only:** Everything runs on your machine
-- **No telemetry:** Zero data collection, ever
-- **Cryptographic integrity:** SHA-256 hash chains on all logs
-- **Privacy by default:** Secret files (`.env`, `*.pem`) never stored
+Run the included benchmark:
+```bash
+shiv bench fixtures/bench/sample-session.jsonl
+```
 
-Read our full [Security Policy](SECURITY.md).
+This prints input tokens before and after compression, the percentage saved, and the added proxy latency per request.
+
+See `docs/benchmark.md` for measured results with the included fixtures.
 
 ---
 
-## 🤝 Contributing
+## Contributing
 
-We love contributions! Whether it's:
-
-- 🐛 Bug reports
-- 💡 Feature ideas
-- 🔒 Security reviews
-- 📚 Documentation improvements
-- 🧪 Performance optimizations
+Contributions welcome:
+- Bug reports
+- Feature ideas
+- Security reviews
+- Documentation improvements
 
 Start here:
 - [Open an issue](https://github.com/Muthu324/shiv-cli/issues)
 - [Read contributing guide](CONTRIBUTING.md)
-- [Explore the code](https://github.com/Muthu324/shiv-cli/tree/main/src)
-
-**Found Shiv useful? Give us a star! ⭐**
 
 ---
 
-## 📄 License
+## License
 
 Apache License 2.0 — use it, modify it, share it.
 
@@ -270,11 +289,7 @@ See [LICENSE.md](LICENSE.md) for details.
 ---
 
 <p align="center">
-  <strong>Built with 🦀 Rust for the future of AI-assisted engineering.</strong>
-</p>
-
-<p align="center">
-  <a href="https://github.com/Muthu324/shiv-cli">GitHub</a> •
-  <a href="https://github.com/Muthu324/shiv-cli/issues">Issues</a> •
+  <a href="https://github.com/Muthu324/shiv-cli">GitHub</a> ·
+  <a href="https://github.com/Muthu324/shiv-cli/issues">Issues</a> ·
   <a href="SECURITY.md">Security</a>
 </p>
