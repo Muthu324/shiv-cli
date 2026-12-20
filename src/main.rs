@@ -10,7 +10,10 @@ mod bench;
 mod budget;
 mod compress;
 mod log;
+mod postgres;
 mod proxy;
+mod queue;
+mod share;
 mod snapshot;
 mod tokens;
 mod xray;
@@ -109,13 +112,24 @@ enum Commands {
         /// Local JSON pricing file to override built-in per-million USD rates (never leaves the machine).
         #[arg(long)]
         pricing_file: Option<PathBuf>,
-        /// Enable content-addressed file snapshots of tool calls (writes blobs to
-        /// ~/.shiv-cli/objects/ and turn manifests to ~/.shiv-cli/snapshots/<session>/).
+        /// [EXPERIMENTAL] Enable content-addressed file snapshots of tool calls.
+        /// Writes blobs to ~/.shiv-cli/objects/ and manifests to ~/.shiv-cli/snapshots/.
         /// Capture happens before the LLM response reaches the agent; post-state is
         /// recorded when the matching tool result arrives. Opt-in: off by default.
         /// Cannot be undone for Bash/MCP side effects (see `shiv snapshot rollback`).
+        /// WARNING: This feature is experimental and may have edge cases.
         #[arg(long)]
         snapshot: bool,
+        /// Enable HTTP mutation hold queue (Phase 3). POST/PUT/PATCH/DELETE are held
+        /// until approved via `shiv approve` or dropped via `shiv drop`.
+        #[arg(long)]
+        hold_queue: bool,
+        /// Path to the hold queue SQLite database (default: shiv-queue.db).
+        #[arg(long, default_value = "shiv-queue.db")]
+        queue_db: Option<PathBuf>,
+        /// Timeout in seconds for held mutations (default: 300).
+        #[arg(long, default_value_t = 300)]
+        queue_timeout: u64,
         /// Deprecated: compression is opt-in via --compress; this flag is ignored for compatibility.
         #[arg(long, hide = true)]
         no_compress: bool,
@@ -153,6 +167,80 @@ enum Commands {
     Snapshot {
         #[command(subcommand)]
         action: SnapshotAction,
+    },
+
+    /// Generate a redacted near-miss receipt from a session log entry (Phase 1).
+    Share {
+        /// Session log file path.
+        path: PathBuf,
+        /// Entry id (from `shiv log show`).
+        #[arg(long)]
+        entry: u64,
+        /// Output format: html or svg.
+        #[arg(long, default_value = "html")]
+        format: String,
+        /// Output file path (stdout if omitted).
+        #[arg(long, short)]
+        output: Option<PathBuf>,
+    },
+
+    /// Verify a near-miss receipt's redacted chain integrity (Phase 1).
+    Verify {
+        /// Receipt file path (JSON or HTML).
+        path: PathBuf,
+    },
+
+    /// Postgres dry-run proxy: intercept SQL and execute in BEGIN...ROLLBACK (Phase 2).
+    Pgproxy {
+        /// Port to listen on for agent connections.
+        #[arg(long, default_value_t = 5433)]
+        port: u16,
+        /// Upstream Postgres connection string.
+        #[arg(long)]
+        upstream: String,
+        /// Maximum rows to sample in dry-run results.
+        #[arg(long, default_value_t = 5)]
+        sample_limit: usize,
+        /// Statement timeout in seconds.
+        #[arg(long, default_value_t = 30)]
+        statement_timeout: u64,
+        /// Lock timeout in seconds.
+        #[arg(long, default_value_t = 10)]
+        lock_timeout: u64,
+        /// Row cap: auto-hold if affected rows exceed this.
+        #[arg(long, default_value_t = 1000)]
+        row_cap: u64,
+        /// Allow DDL statements (ALTER, DROP, TRUNCATE).
+        #[arg(long)]
+        allow_ddl: bool,
+    },
+
+    /// List pending HTTP mutations in the hold queue (Phase 3/4).
+    List {
+        /// Queue database path.
+        #[arg(long, default_value = "shiv-queue.db")]
+        db: PathBuf,
+    },
+
+    /// Approve a pending HTTP mutation and execute it (Phase 4).
+    Approve {
+        /// Request ID to approve.
+        id: String,
+        /// Queue database path.
+        #[arg(long, default_value = "shiv-queue.db")]
+        db: PathBuf,
+        /// Non-interactive mode (for CI).
+        #[arg(long)]
+        yes: bool,
+    },
+
+    /// Drop a pending HTTP mutation (Phase 4).
+    Drop {
+        /// Request ID to drop.
+        id: String,
+        /// Queue database path.
+        #[arg(long, default_value = "shiv-queue.db")]
+        db: PathBuf,
     },
 }
 
@@ -226,6 +314,9 @@ async fn main() -> Result<()> {
             log_file,
             pricing_file,
             snapshot,
+            hold_queue,
+            queue_db,
+            queue_timeout,
         } => {
             let _ = no_compress; // deprecated no-op (compression was opt-in only from v1.1)
             let upstream_url = upstream.unwrap_or_else(|| target.upstream_url().to_string());
@@ -240,6 +331,7 @@ async fn main() -> Result<()> {
                 Some(p) => tokens::load_pricing_file(&p)?,
                 None => tokens::PricingTable::builtin(),
             };
+            let queue_db_path = queue_db.unwrap_or_else(|| PathBuf::from("shiv-queue.db"));
             proxy::run_proxy(proxy::ProxyConfig {
                 port,
                 provider_label: target.label().to_string(),
@@ -255,6 +347,9 @@ async fn main() -> Result<()> {
                 session_id: sid.to_string(),
                 snapshot,
                 snapshot_max_bytes: snap_cfg.max_snapshot_bytes,
+                hold_queue,
+                queue_db_path,
+                queue_timeout,
             })
             .await
         }
@@ -266,6 +361,36 @@ async fn main() -> Result<()> {
         } => run_bench(input, model, pricing_file),
         Commands::Log { action } => run_log(action),
         Commands::Snapshot { action } => run_snapshot(action),
+        Commands::Share {
+            path,
+            entry,
+            format,
+            output,
+        } => run_share(path, entry, format, output),
+        Commands::Verify { path } => run_verify(path),
+        Commands::Pgproxy {
+            port,
+            upstream,
+            sample_limit,
+            statement_timeout,
+            lock_timeout,
+            row_cap,
+            allow_ddl,
+        } => {
+            let config = postgres::PostgresProxyConfig {
+                listen_port: port,
+                upstream_url: upstream,
+                sample_limit,
+                statement_timeout,
+                lock_timeout,
+                row_cap,
+                allow_ddl,
+            };
+            postgres::run_postgres_proxy(config).await
+        }
+        Commands::List { db } => run_list(db),
+        Commands::Approve { id, db, yes } => run_approve(id, db, yes),
+        Commands::Drop { id, db } => run_drop(id, db),
     }
 }
 
@@ -654,5 +779,209 @@ fn snapshot_rollback(turn_id: u64, dry_run: bool, session: Option<String>) -> Re
         "  rollback event appended to {}",
         snapshot::audit_chain_path(&root, &sid).display()
     );
+    Ok(())
+}
+
+fn run_share(
+    path: PathBuf,
+    entry_id: u64,
+    format: String,
+    output: Option<PathBuf>,
+) -> Result<()> {
+    let raw = fs::read_to_string(&path)
+        .with_context(|| format!("failed to read session log {}", path.display()))?;
+
+    let mut target_entry: Option<log::SessionLogEntry> = None;
+    for line in raw.lines().filter(|l| !l.trim().is_empty()) {
+        let entry: log::SessionLogEntry = serde_json::from_str(line)
+            .with_context(|| "failed to parse log entry")?;
+        if entry.index == entry_id {
+            target_entry = Some(entry);
+            break;
+        }
+    }
+
+    let entry = target_entry.with_context(|| format!("entry {entry_id} not found in log"))?;
+
+    // Extract session id from the first entry or use the filename stem
+    let session_id = raw
+        .lines()
+        .filter_map(|l| serde_json::from_str::<log::SessionLogEntry>(l).ok())
+        .next()
+        .map(|e| {
+            // Try to extract from the path
+            path.file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("unknown")
+                .to_string()
+        })
+        .unwrap_or_else(|| "unknown".to_string());
+
+    let receipt = share::NearMissReceipt::from_entry(&entry, &session_id);
+
+    let content = match format.as_str() {
+        "svg" => receipt.to_svg(),
+        _ => receipt.to_html(),
+    };
+
+    match output {
+        Some(out_path) => {
+            fs::write(&out_path, &content)
+                .with_context(|| format!("failed to write receipt to {}", out_path.display()))?;
+            println!("✓ Receipt written to {}", out_path.display());
+        }
+        None => {
+            println!("{content}");
+        }
+    }
+
+    Ok(())
+}
+
+fn run_verify(path: PathBuf) -> Result<()> {
+    let content = fs::read_to_string(&path)
+        .with_context(|| format!("failed to read receipt {}", path.display()))?;
+
+    // Try to parse as JSON receipt first
+    let receipt: share::NearMissReceipt = match serde_json::from_str(&content) {
+        Ok(r) => r,
+        Err(_) => {
+            // If it's HTML, we can't easily parse it back - just verify the format
+            if content.contains("SHIV CLI") && content.contains("redacted") {
+                println!("✓ HTML receipt appears valid (full verification requires JSON format)");
+                return Ok(());
+            }
+            anyhow::bail!("receipt file is neither valid JSON nor recognizable HTML");
+        }
+    };
+
+    if share::verify_receipt(&receipt)? {
+        println!("✓ Receipt verification passed");
+        println!("  Session: {}", receipt.session_id);
+        println!("  Entry: {}", receipt.entry_id);
+        println!("  Chain head: {}", receipt.chain_head);
+        println!("  Redacted chain: {}", receipt.redacted_chain);
+        println!();
+        println!("Note: This chain is internally consistent over redacted events.");
+        println!("It does NOT prove the original payloads match any external source.");
+    } else {
+        anyhow::bail!("receipt verification failed");
+    }
+
+    Ok(())
+}
+
+fn run_list(db_path: PathBuf) -> Result<()> {
+    let queue = queue::HoldQueue::open(queue::QueueConfig {
+        db_path,
+        allowlist: vec![],
+        timeout: 300,
+    })?;
+
+    let pending = queue.list_pending()?;
+
+    if pending.is_empty() {
+        println!("No pending requests.");
+        return Ok(());
+    }
+
+    println!("{} pending request(s):", pending.len());
+    println!();
+
+    for req in &pending {
+        println!("  ID: {}", req.id);
+        println!("  {} {}{}", req.method, req.host, req.path);
+        println!("  Body preview: {}", req.body_preview);
+        if let Some(key) = &req.idempotency_key {
+            println!("  Idempotency: {}", key);
+        }
+        println!("  Time: {}", req.timestamp);
+        println!();
+    }
+
+    Ok(())
+}
+
+fn run_approve(id: String, db_path: PathBuf, yes: bool) -> Result<()> {
+    let queue = queue::HoldQueue::open(queue::QueueConfig {
+        db_path,
+        allowlist: vec![],
+        timeout: 300,
+    })?;
+
+    let req = queue
+        .get_pending(&id)?
+        .ok_or_else(|| anyhow::anyhow!("request {} not found or not pending", id))?;
+
+    println!("Approve this request?");
+    println!("  ID: {}", req.id);
+    println!("  {} {}{}", req.method, req.host, req.path);
+    println!("  Headers: {}", req.headers);
+    println!("  Body hash: {}", req.body_hash);
+    println!("  Body preview: {}", req.body_preview);
+    println!();
+
+    if !yes {
+        println!("Type 'yes' to approve, or press Ctrl+C to cancel:");
+        let mut input = String::new();
+        std::io::stdin().read_line(&mut input)?;
+        let input = input.trim().to_lowercase();
+        if input != "yes" {
+            println!("Approval cancelled.");
+            return Ok(());
+        }
+    }
+
+    // Execute the request
+    println!("Executing request...");
+
+    // Build the actual HTTP request
+    let client = reqwest::Client::new();
+    let url = format!("https://{}{}", req.host, req.path);
+
+    let response = match req.method.as_str() {
+        "GET" => client.get(&url).send().await,
+        "POST" => client.post(&url).send().await,
+        "PUT" => client.put(&url).send().await,
+        "PATCH" => client.patch(&url).send().await,
+        "DELETE" => client.delete(&url).send().await,
+        _ => anyhow::bail!("unsupported method: {}", req.method),
+    };
+
+    match response {
+        Ok(resp) => {
+            println!("✓ Request executed. Status: {}", resp.status());
+            queue.update_status(&id, queue::RequestStatus::Approved)?;
+            println!("✓ Request marked as approved.");
+        }
+        Err(e) => {
+            println!("✗ Request failed: {}", e);
+            // Don't update status - leave it pending for retry
+            anyhow::bail!("request execution failed: {}", e);
+        }
+    }
+
+    Ok(())
+}
+
+fn run_drop(id: String, db_path: PathBuf) -> Result<()> {
+    let queue = queue::HoldQueue::open(queue::QueueConfig {
+        db_path,
+        allowlist: vec![],
+        timeout: 300,
+    })?;
+
+    let req = queue
+        .get_pending(&id)?
+        .ok_or_else(|| anyhow::anyhow!("request {} not found or not pending", id))?;
+
+    println!("Drop this request?");
+    println!("  ID: {}", req.id);
+    println!("  {} {}{}", req.method, req.host, req.path);
+    println!();
+
+    queue.update_status(&id, queue::RequestStatus::Dropped)?;
+    println!("✓ Request dropped.");
+
     Ok(())
 }
